@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { LinkIcon, CopyIcon, MonitorIcon, SmartphoneIcon, ImageIcon, ArrowLeft, FolderIcon, ChevronDownIcon, TrashIcon } from "lucide-react"
 import React, { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useForm } from "react-hook-form"
 
@@ -24,6 +24,9 @@ interface BannerFormValues {
   targetUrl: string
   isMobile: boolean
   isEnabled: boolean
+  collectionId: string
+  isMultiple: "SINGLE" | "MULTIPLE"
+  isPromotion: boolean
 }
 
 const defaultFormValues: BannerFormValues = {
@@ -33,6 +36,9 @@ const defaultFormValues: BannerFormValues = {
   targetUrl: "",
   isMobile: false,
   isEnabled: true,
+  collectionId: "",
+  isMultiple: "SINGLE",
+  isPromotion: false,
 }
 
 export default function CreateBannerPage() {
@@ -57,6 +63,20 @@ export default function CreateBannerPage() {
   const targetUrl = watch("targetUrl")
   const isMobile = watch("isMobile")
   const isEnabled = watch("isEnabled")
+  const collectionId = watch("collectionId")
+  const isMultiple = watch("isMultiple")
+  const isPromotion = watch("isPromotion")
+
+  // Fetch collection options for filter
+  const { data: collectionsFilterResponse } = useQuery({
+    queryKey: ["collections-filter"],
+    queryFn: async () => {
+      const res = await fetch("/api/category/collection/filter")
+      if (!res.ok) throw new Error("Failed to fetch collections")
+      return res.json()
+    },
+  })
+  const collectionOptions = collectionsFilterResponse?.collections || []
 
   // Load GitHub folders on mount
   useEffect(() => {
@@ -168,7 +188,10 @@ export default function CreateBannerPage() {
         image_url: finalImageUrl || null,
         url: v.targetUrl.trim() || null,
         isMobile: v.isMobile,
-        isEnable: v.isEnabled
+        isEnable: v.isEnabled,
+        collection_id: v.collectionId ? parseInt(v.collectionId, 10) : null,
+        Is_multiple: v.isMultiple || "SINGLE",
+        is_promotion: v.isPromotion === true,
       }
 
       toast.loading("Creating banner...", { id: toastId })
@@ -413,6 +436,47 @@ export default function CreateBannerPage() {
                     <p className="text-[11px] text-slate-500 mt-1.5 italic">The URL link destination when a shopper clicks this banner image.</p>
                   </div>
 
+                  {/* Collection Linking & Banner Mode */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    <div>
+                      <Label className="text-[10px] font-bold text-slate-500 capitalize tracking-widest block mb-2">Link to Collection</Label>
+                      <Select
+                        value={collectionId || "none"}
+                        onValueChange={(val) => setValue("collectionId", val === "none" ? "" : val)}
+                      >
+                        <SelectTrigger className="w-full border-slate-200 text-slate-900 text-xs font-semibold h-10">
+                          <SelectValue placeholder="Select a collection..." />
+                        </SelectTrigger>
+                        <SelectContent className="bg-white border border-slate-200 text-slate-900 shadow-md">
+                          <SelectItem value="none" className="text-xs font-semibold">-- None --</SelectItem>
+                          {collectionOptions.map((c: any) => (
+                            <SelectItem key={c.id} value={c.id.toString()} className="text-xs font-semibold">
+                              {c.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[11px] text-slate-500 mt-1">Associate banner with a collection category.</p>
+                    </div>
+
+                    <div>
+                      <Label className="text-[10px] font-bold text-slate-500 capitalize tracking-widest block mb-2">Banner Mode (Is Multiple)</Label>
+                      <Select
+                        value={isMultiple || "SINGLE"}
+                        onValueChange={(val: "SINGLE" | "MULTIPLE") => setValue("isMultiple", val)}
+                      >
+                        <SelectTrigger className="w-full border-slate-200 text-slate-900 text-xs font-semibold h-10">
+                          <SelectValue placeholder="Select mode..." />
+                        </SelectTrigger>
+                        <SelectContent className="bg-white border border-slate-200 text-slate-900 shadow-md">
+                          <SelectItem value="SINGLE" className="text-xs font-semibold">Single Banner</SelectItem>
+                          <SelectItem value="MULTIPLE" className="text-xs font-semibold">Multiple Banner</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <p className="text-[11px] text-slate-500 mt-1">Single display or grouped multiple banner carousel.</p>
+                    </div>
+                  </div>
+
                 </CardContent>
               </Card>
             </div>
@@ -423,9 +487,9 @@ export default function CreateBannerPage() {
               {/* Banner Status Widget */}
               <Card className="shadow-sm border border-slate-200 rounded-xl bg-white">
                 <CardHeader className="pb-4 border-b border-slate-100">
-                  <CardTitle className="text-sm font-bold text-slate-950">Banner Status</CardTitle>
+                  <CardTitle className="text-sm font-bold text-slate-950">Banner Settings & Status</CardTitle>
                 </CardHeader>
-                <CardContent className="p-5">
+                <CardContent className="p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="space-y-0.5">
                       <Label className="text-xs font-bold text-slate-900">Enable Banner</Label>
@@ -434,6 +498,17 @@ export default function CreateBannerPage() {
                     <Switch
                       checked={isEnabled}
                       onCheckedChange={(v) => setValue("isEnabled", v)}
+                    />
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-3 flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <Label className="text-xs font-bold text-slate-900">Home Promotional</Label>
+                      <p className="text-[10px] text-slate-500">Feature this banner inside the Home Promo grid.</p>
+                    </div>
+                    <Switch
+                      checked={isPromotion}
+                      onCheckedChange={(v) => setValue("isPromotion", v)}
                     />
                   </div>
                 </CardContent>

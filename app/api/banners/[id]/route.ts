@@ -75,7 +75,7 @@ export async function PUT(
     const supabase = await getSupabaseClient()
     const body = await request.json()
 
-    const { name, image_url, url, slug, isMobile, isEnable } = body
+    const { name, image_url, url, slug, isMobile, isEnable, collection_id, home_promotional, is_promotion } = body
 
     const updatePayload: any = {}
     if (name !== undefined) updatePayload.name = name
@@ -84,6 +84,17 @@ export async function PUT(
     if (slug !== undefined) updatePayload.slug = slug || null
     if (isMobile !== undefined) updatePayload.isMobile = isMobile === true || isMobile === 'true'
     if (isEnable !== undefined) updatePayload.isEnable = isEnable === true || isEnable === 'true'
+    if (collection_id !== undefined) {
+      updatePayload.collection_id = collection_id ? parseInt(collection_id.toString(), 10) : null
+    }
+    if (is_promotion !== undefined || home_promotional !== undefined) {
+      updatePayload.is_promotion = is_promotion !== undefined
+        ? (is_promotion === true || is_promotion === 'true')
+        : (home_promotional === true || home_promotional === 'true')
+    }
+    if (body.Is_multiple !== undefined || body.is_multiple !== undefined) {
+      updatePayload.Is_multiple = body.Is_multiple || body.is_multiple
+    }
 
     const { data, error } = await supabase
       .from('HomeBanner')

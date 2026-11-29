@@ -1,38 +1,29 @@
 import { NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
+import { parseImageUrl } from "@/lib/utils"
 
 export async function GET() {
   try {
     const supabase = await createClient()
 
-    // 1. Fetch order items to aggregate sales by product_id
+    // 1. Fetch order items to aggregate real sales by product_id
     const { data: orderItems, error: itemsErr } = await supabase
       .from("order_items")
       .select("product_id, quantity, price, product(id, name, slug, product_variants(price, image_url))")
 
     if (itemsErr || !orderItems || orderItems.length === 0) {
-      // Fallback: Fetch top 4 active products directly if no sales items logged yet
+      // Fallback: Fetch top 4 active products directly from 'product' table in Supabase
       const { data: activeProducts } = await supabase
-        .from("products")
+        .from("product")
         .select("id, name, slug, product_variants(price, image_url)")
         .limit(4)
 
       const formatted = (activeProducts || []).map((p: any) => {
         const firstVariant = p.product_variants?.[0]
         const priceVal = firstVariant?.price ? `₹${Number(firstVariant.price).toFixed(2)}` : "₹0.00"
-        let imgUrl = ""
-        if (firstVariant?.image_url) {
-          if (typeof firstVariant.image_url === "string") {
-            try {
-              const parsed = JSON.parse(firstVariant.image_url)
-              imgUrl = parsed.url || parsed.image_url || firstVariant.image_url
-            } catch {
-              imgUrl = firstVariant.image_url
-            }
-          } else if (Array.isArray(firstVariant.image_url) && firstVariant.image_url.length > 0) {
-            imgUrl = typeof firstVariant.image_url[0] === "string" ? firstVariant.image_url[0] : ""
-          }
-        }
+        const rawImg = firstVariant?.image_url || p.image_url
+        const imgUrl = parseImageUrl(rawImg) || ""
+
         return {
           id: p.id,
           name: p.name,
@@ -70,20 +61,8 @@ export async function GET() {
       const p = item.product
       const firstVariant = p?.product_variants?.[0]
       const priceVal = firstVariant?.price ? `₹${Number(firstVariant.price).toFixed(2)}` : "₹0.00"
-      let imgUrl = ""
-      if (firstVariant?.image_url) {
-        if (typeof firstVariant.image_url === "string") {
-          try {
-            const parsed = JSON.parse(firstVariant.image_url)
-            imgUrl = parsed.url || parsed.image_url || firstVariant.image_url
-          } catch {
-            imgUrl = firstVariant.image_url
-          }
-        } else if (Array.isArray(firstVariant.image_url) && firstVariant.image_url.length > 0) {
-          imgUrl = typeof firstVariant.image_url[0] === "string" ? firstVariant.image_url[0] : ""
-        }
-      }
-
+      const rawImg = firstVariant?.image_url || p?.image_url
+      const imgUrl = parseImageUrl(rawImg) || ""
       const pctVal = Math.round((item.units / maxUnits) * 100)
 
       return {

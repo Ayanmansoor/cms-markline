@@ -41,7 +41,7 @@ export interface VariantsTabProps {
   setSelectedFolder?: (val: string) => void
 }
 
-export const UK_IND_SIZES = ["5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+export const UK_IND_SIZES = ["3", "4", "5", "6", "7", "8", "9"]
 export const EU_SIZES = ["35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46"]
 export const AVAILABLE_SHOE_SIZES = [...UK_IND_SIZES, ...EU_SIZES]
 
@@ -167,17 +167,17 @@ export function VariantsTab({
 
           let updatedSizes = v.sizes
           if (oldUnit === "EU" && newUnit === "UK") {
-            // Convert active EU sizes (35-46) to UK sizes (5-16)
+            // Convert active EU sizes (35-41) to UK sizes (3-9)
             updatedSizes = v.sizes.map((s) => {
               const num = parseInt(s)
-              if (!isNaN(num) && num >= 30) return String(num - 30)
+              if (!isNaN(num) && num >= 30) return String(num - 32)
               return s
             })
           } else if (oldUnit === "UK" && newUnit === "EU") {
-            // Convert active UK sizes (5-16) to EU sizes (35-46)
+            // Convert active UK sizes (3-9) to EU sizes (35-41)
             updatedSizes = v.sizes.map((s) => {
               const num = parseInt(s)
-              if (!isNaN(num) && num <= 20 && num > 0) return String(num + 30)
+              if (!isNaN(num) && num <= 20 && num > 0) return String(num + 32)
               return s
             })
           }
@@ -200,15 +200,15 @@ export function VariantsTab({
           let alt = ""
           if (!isNaN(num)) {
             if (unit === "EU" && num <= 20 && num > 0) {
-              norm = String(num + 30)
+              norm = String(num + 32)
               alt = String(num)
             } else if (unit === "UK" && num >= 30) {
-              norm = String(num - 30)
+              norm = String(num - 32)
               alt = String(num)
             } else if (num >= 30) {
-              alt = String(num - 30)
+              alt = String(num - 32)
             } else if (num <= 20 && num > 0) {
-              alt = String(num + 30)
+              alt = String(num + 32)
             }
           }
 
@@ -455,7 +455,7 @@ export function VariantsTab({
                         className="h-8 pl-2 pr-6 text-xs font-bold text-slate-900 border border-slate-300 rounded-md bg-white shadow-xs appearance-none outline-none focus:border-blue-500 cursor-pointer"
                       >
                         <option value="EU">EU (35-46)</option>
-                        <option value="UK">UK / IND (5-16)</option>
+                        <option value="UK">UK / IND (3-9)</option>
                       </select>
                       <ChevronDownIcon className="absolute right-1.5 top-2 h-4 w-4 text-slate-500 pointer-events-none" />
                     </div>
@@ -689,8 +689,8 @@ export function VariantsTab({
                   <div className="flex flex-wrap gap-1.5 mb-2">
                     {((variant.sizeUnit || "EU") === "EU" ? EU_SIZES : UK_IND_SIZES).map((size) => {
                       const num = parseInt(size)
-                      const euEquivalent = num <= 20 ? String(num + 30) : size
-                      const ukEquivalent = num >= 30 ? String(num - 30) : size
+                      const euEquivalent = num <= 20 ? String(num + 32) : size
+                      const ukEquivalent = num >= 30 ? String(num - 32) : size
 
                       const isSelected =
                         variant.sizes.includes(size) ||
@@ -704,8 +704,8 @@ export function VariantsTab({
                           onClick={() => handleToggleSize(variant.id, size)}
                           className={`h-8 w-8 p-0 text-xs font-bold rounded border cursor-pointer transition-all ${
                             isSelected
-                              ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                              : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                              ? "bg-black text-white border-black shadow-xs font-semibold"
+                              : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50"
                           }`}
                         >
                           {size}

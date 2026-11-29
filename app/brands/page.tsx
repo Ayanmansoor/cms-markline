@@ -27,6 +27,8 @@ function BrandsPageContent() {
     deleteTarget,
     setDeleteTarget,
     deleteMutation,
+    updateStatusMutation,
+    updatingBrandId,
   } = useBrands()
 
   return (
@@ -55,6 +57,8 @@ function BrandsPageContent() {
             onPageChange={setCurrentPage}
             isLoading={isLoading}
             onDelete={(id, name) => setDeleteTarget({ id, name })}
+            onStatusChange={(id, isActive) => updateStatusMutation.mutate({ id, isActive })}
+            updatingBrandId={updatingBrandId}
           />
 
           {/* Delete Dialog */}

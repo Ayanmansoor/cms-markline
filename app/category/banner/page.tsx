@@ -1,6 +1,28 @@
 "use client"
 
-import React, { useState, Suspense } from "react"
+import React, { useEffect } from "react"
+import { useRouter } from "next/navigation"
+
+/**
+ * DEPRECATED: Collection banners have been migrated to the unified /banners route.
+ * Automatically redirecting users to /banners?tab=banners.
+ */
+export default function CategoryBannerPage() {
+  const router = useRouter()
+
+  useEffect(() => {
+    router.replace("/banners?tab=banners")
+  }, [router])
+
+  return (
+    <div className="flex items-center justify-center min-h-screen bg-white text-slate-500 font-semibold text-xs">
+      Redirecting to unified Banners & Media...
+    </div>
+  )
+}
+
+/*
+// --- PREVIOUS COLLECTION BANNER IMPLEMENTATION (COMMENTED OUT) ---
 import { AppSidebar } from "@/components/app-sidebar"
 import { SiteHeader } from "@/components/site-header"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
@@ -39,18 +61,5 @@ function CategoryBannerPageContent() {
     </SidebarProvider>
   )
 }
-
-export default function CategoryBannerPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex items-center justify-center min-h-screen bg-white text-slate-500 font-semibold text-sm">
-          Loading category banners...
-        </div>
-      }
-    >
-      <CategoryBannerPageContent />
-    </Suspense>
-  )
-}
+*/
 

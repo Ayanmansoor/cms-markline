@@ -21,6 +21,11 @@ export const brandService = {
     return res.data
   },
 
+  updateBrandStatus: async (id: string | number, isActive: boolean) => {
+    const res = await apiClient.patch(`/api/brands/${id}/status`, { isActive })
+    return res.data
+  },
+
   deleteBrand: async (id: string | number) => {
     const res = await apiClient.delete(`/api/brands/${id}`)
     return res.data

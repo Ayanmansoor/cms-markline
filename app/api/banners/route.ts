@@ -48,11 +48,26 @@ export async function POST(request: Request) {
   try {
     const supabase = await createClient()
     const body = await request.json()
-    const { name, image_url, url, slug, isMobile, isEnable } = body
+    const {
+      name,
+      image_url,
+      url,
+      slug,
+      isMobile,
+      isEnable,
+      collection_id,
+      home_promotional,
+      is_promotion
+    } = body
 
     if (!name) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 })
     }
+
+    const isMultipleValue = body.Is_multiple || body.is_multiple || 'SINGLE'
+    const isPromotionValue = is_promotion !== undefined
+      ? (is_promotion === true || is_promotion === 'true')
+      : (home_promotional === true || home_promotional === 'true')
 
     const { data, error } = await supabase
       .from('HomeBanner')
@@ -62,7 +77,10 @@ export async function POST(request: Request) {
         url: url || null,
         slug: slug || null,
         isMobile: isMobile === true || isMobile === 'true',
-        isEnable: isEnable === true || isEnable === 'true'
+        isEnable: isEnable === true || isEnable === 'true',
+        collection_id: collection_id ? parseInt(collection_id.toString(), 10) : null,
+        is_promotion: isPromotionValue,
+        Is_multiple: isMultipleValue
       })
       .select()
       .single()

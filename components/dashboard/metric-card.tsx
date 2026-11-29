@@ -1,29 +1,70 @@
 import React from "react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
+import { ArrowUpRight, ArrowDownRight, AlertTriangle, CheckCircle2 } from "lucide-react"
 
-interface MetricCardProps {
+export interface MetricCardProps {
   title: string
   value: string | number
   trend: string
-  trendType: "up" | "down"
+  trendType: "up" | "down" | "warning" | "neutral"
+  subtitle?: string
   chart?: React.ReactNode
 }
 
-export function MetricCard({ title, value, trend, trendType, chart }: MetricCardProps) {
-  const isUp = trendType === "up"
-  return (
-    <Card className="shadow-xs border border-slate-200/80 rounded-[20px] bg-white overflow-hidden flex flex-col group hover:shadow-md transition-shadow duration-300">
-      <CardHeader className="flex flex-row items-center justify-between pb-3 pt-6 px-6">
-        <CardTitle className="text-[14px] font-semibold text-slate-500 tracking-tight">{title}</CardTitle>
-        <span className={`text-[11px] font-bold ${isUp ? 'text-emerald-700 bg-emerald-50/80 border border-emerald-200/60' : 'text-rose-600 bg-rose-50/80 border border-rose-200/60'} px-2.5 py-0.5 rounded-full shadow-xs`}>
+export function MetricCard({ title, value, trend, trendType, subtitle, chart }: MetricCardProps) {
+  const getTrendBadge = () => {
+    if (trendType === "warning") {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded text-amber-700 bg-amber-50 border border-amber-200/50">
+          <AlertTriangle className="size-3" />
           {trend}
         </span>
-      </CardHeader>
-      <CardContent className="px-6 pb-0 flex-1 flex flex-col justify-end">
-        <div className="text-[32px] font-extrabold text-[#0f172a] tracking-tight mb-2 leading-none">{value}</div>
-      </CardContent>
+      )
+    }
+    if (trendType === "up") {
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded text-emerald-700 bg-emerald-50 border border-emerald-200/50">
+          <ArrowUpRight className="size-3" />
+          {trend}
+        </span>
+      )
+    }
+    if (trendType === "down") {
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded text-rose-700 bg-rose-50 border border-rose-200/50">
+          <ArrowDownRight className="size-3" />
+          {trend}
+        </span>
+      )
+    }
+    return (
+      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded text-neutral-600 bg-neutral-100 border border-neutral-200/50">
+        <CheckCircle2 className="size-3" />
+        {trend}
+      </span>
+    )
+  }
+
+  return (
+    <Card className="rounded-md border border-neutral-200/80 bg-white p-4 shadow-xs flex flex-col justify-between hover:border-neutral-300 transition-colors">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs font-medium text-neutral-500 tracking-tight">{title}</span>
+        {getTrendBadge()}
+      </div>
+
+      <div className="flex flex-col">
+        <div className="text-2xl font-bold tracking-tight text-neutral-900 leading-none">
+          {value}
+        </div>
+        {subtitle && (
+          <span className="text-[10px] font-medium text-neutral-400 mt-1 truncate">
+            {subtitle}
+          </span>
+        )}
+      </div>
+
       {chart && (
-        <div className="w-full h-[60px] mt-1 pointer-events-none">
+        <div className="w-full h-10 mt-3 pointer-events-none opacity-90">
           {chart}
         </div>
       )}

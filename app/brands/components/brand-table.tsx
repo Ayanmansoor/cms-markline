@@ -4,10 +4,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Pencil, TrashIcon } from "lucide-react"
+import { Pencil, TrashIcon, ChevronDown, Check, Loader2 } from "lucide-react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/shared/empty-state"
 import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton"
-import { parseImageUrl } from "@/lib/utils"
+import { parseImageUrl, cn } from "@/lib/utils"
 
 interface BrandTableProps {
   brands: any[]
@@ -17,6 +23,8 @@ interface BrandTableProps {
   onPageChange: (page: number) => void
   isLoading: boolean
   onDelete: (id: string, name: string) => void
+  onStatusChange?: (id: string | number, isActive: boolean) => void
+  updatingBrandId?: string | number | null
 }
 
 export function BrandTable({
@@ -27,6 +35,8 @@ export function BrandTable({
   onPageChange,
   isLoading,
   onDelete,
+  onStatusChange,
+  updatingBrandId,
 }: BrandTableProps) {
   if (isLoading) {
     return <TableLoadingSkeleton rows={6} columns={6} />
@@ -73,7 +83,8 @@ export function BrandTable({
                   brand.thumbnail
                 )
                 const estYear = brand.since_year ? new Date(brand.since_year).getFullYear() : "N/A"
-                const isActive = brand.isActive ?? brand.is_active ?? (brand.productsCount > 0)
+                const isBrandActive = brand.isActive ?? brand.is_active ?? false
+                const isUpdating = updatingBrandId !== null && updatingBrandId !== undefined && updatingBrandId?.toString() === brand.id?.toString()
                 const discountName = brand.discounts?.name
                   ? `${brand.discounts.name} (${brand.discounts.discount_persent}%)`
                   : "No Discount"
@@ -121,9 +132,55 @@ export function BrandTable({
                     <TableCell className="font-medium">{brand.productsCount || 0}</TableCell>
                     <TableCell className="text-primary font-medium">{discountName}</TableCell>
                     <TableCell>
-                      <Badge variant={isActive ? "default" : "secondary"} className="text-[10px]">
-                        {isActive ? "Published" : "Draft"}
-                      </Badge>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild disabled={isUpdating}>
+                          <button
+                            type="button"
+                            className={cn(
+                              "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-all cursor-pointer select-none",
+                              isBrandActive
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100"
+                                : "bg-red-50 text-red-700 border-red-200/80 hover:bg-red-100",
+                              isUpdating && "opacity-70 cursor-wait"
+                            )}
+                          >
+                            {isUpdating ? (
+                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                            ) : (
+                              <span
+                                className={cn(
+                                  "w-1.5 h-1.5 rounded-full shrink-0",
+                                  isBrandActive ? "bg-emerald-500" : "bg-red-500"
+                                )}
+                              />
+                            )}
+                            <span>{isBrandActive ? "Active" : "Inactive"}</span>
+                            <ChevronDown className="w-3 h-3 opacity-60 ml-0.5 shrink-0" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-32 p-1 text-xs">
+                          <DropdownMenuItem
+                            onClick={() => onStatusChange?.(brand.id, true)}
+                            className="flex items-center justify-between cursor-pointer py-1.5 px-2 text-xs"
+                          >
+                            <span className="flex items-center gap-2 font-medium text-emerald-700">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                              Active
+                            </span>
+                            {isBrandActive && <Check className="w-3.5 h-3.5 text-emerald-600 ml-auto" />}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => onStatusChange?.(brand.id, false)}
+                            className="flex items-center justify-between cursor-pointer py-1.5 px-2 text-xs"
+                          >
+                            <span className="flex items-center gap-2 font-medium text-red-700">
+                              <span className="w-2 h-2 rounded-full bg-red-500" />
+                              Inactive
+                            </span>
+                            {!isBrandActive && <Check className="w-3.5 h-3.5 text-red-600 ml-auto" />}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">

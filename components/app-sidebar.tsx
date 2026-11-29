@@ -10,143 +10,156 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarGroup,
-  SidebarGroupContent,
 } from "@/components/ui/sidebar"
-import { LayoutDashboardIcon, PackageIcon, MegaphoneIcon, ShoppingCartIcon, FileTextIcon, SettingsIcon, LifeBuoyIcon, PlusIcon, ServerIcon, TagsIcon, UsersIcon, PercentIcon, LayersIcon, Folder, Ticket } from "lucide-react"
-import { Button } from "./ui/button"
+import {
+  LayoutDashboard,
+  Package,
+  FolderTree,
+  Tags,
+  Users,
+  Percent,
+  Ticket,
+  Megaphone,
+  ShoppingCart,
+  Truck,
+  RotateCcw,
+  FileText,
+  LifeBuoy,
+  Settings,
+  Sparkles,
+  Radio,
+  Bell,
+  Video,
+  UserCheck,
+} from "lucide-react"
 import { NavMain } from "./NavManu/NavMain"
 
-const navMain =
-  [
-    { title: "Dashboard", href: "/", icon: LayoutDashboardIcon },
-    { title: "Products", href: "/products", icon: PackageIcon },
-    {
-      title: "Categories & Banner",
-      href: "#",
-      icon: Folder,
-      isActive: true,
-      items: [
-        {
-          title: "All Collections",
-          href: "/category",
-        },
-        {
-          title: "Collection Banners",
-          href: "/category/banner",
-        },
-      ],
-    },
-    { title: "Brands", href: "/brands", icon: TagsIcon },
-    { title: "Customers", href: "/customers", icon: UsersIcon },
-    { title: "Discounts", href: "/discounts", icon: PercentIcon },
-    { title: "Coupons", href: "/coupon", icon: Ticket },
-    {
-      title: "Banner & Video",
-      href: "#",
-      icon: MegaphoneIcon,
-      isActive: true,
-      items: [
-        {
-          title: "Banner",
-          href: "/banners?tab=banners",
-        },
-        {
-          title: "Video",
-          href: "/banners?tab=videos",
-        },
-      ],
-    },
-    {
-      title: "Orders",
-      href: "#",
-      icon: ShoppingCartIcon,
-      isActive: true, // keeps it expanded
-      items: [
-        {
-          title: "All Orders",
-          href: "/orders",
-        },
-        {
-          title: "All Shipments",
-          href: "/shipments",
-        },
-        {
-          title: "All Return",
-          href: "/return",
-        },
-      ],
-    },
-    {
-      title: "Marketing",
-      href: "#",
-      icon: MegaphoneIcon,
-      isActive: true,
-      items: [
-        {
-          title: "Push Notifications",
-          href: "/marketing/notifications",
-        },
-        {
-          title: "Customer Broadcasting",
-          href: "/marketing/broadcasting",
-        },
-      ],
-    },
-    { title: "Blogs", href: "/blogs", icon: FileTextIcon },
-    { title: "Helps", href: "/helps", icon: LifeBuoyIcon },
-  ]
+const mainNavItems = [
+  {
+    group: "General",
+    items: [
+      { title: "Dashboard", href: "/", icon: LayoutDashboard },
+      { title: "Products", href: "/products", icon: Package },
+      {
+        title: "Categories",
+        href: "#",
+        icon: FolderTree,
+        isActive: true,
+        items: [
+          { title: "All Collections", href: "/category" },
+          // { title: "Collection Banners", href: "/category/banner" }, // Deprecated: Migrated to /banners
+        ],
+      },
+      { title: "Brands", href: "/brands", icon: Tags },
+    ],
+  },
+  {
+    group: "Operations",
+    items: [
+      {
+        title: "Orders",
+        href: "#",
+        icon: ShoppingCart,
+        isActive: true,
+        items: [
+          { title: "All Orders", href: "/orders" },
+          { title: "Shipments", href: "/shipments" },
+          { title: "Returns", href: "/return" },
+        ],
+      },
+      { title: "Customers", href: "/customers", icon: Users },
+    ],
+  },
+  {
+    group: "Marketing & Sales",
+    items: [
+      { title: "Discounts", href: "/discounts", icon: Percent },
+      { title: "Coupons", href: "/coupon", icon: Ticket },
+      {
+        title: "Banners & Media",
+        href: "#",
+        icon: Video,
+        isActive: true,
+        items: [
+          { title: "Banners", href: "/banners?tab=banners" },
+          { title: "Videos", href: "/banners?tab=videos" },
+        ],
+      },
+      {
+        title: "Communications",
+        href: "#",
+        icon: Megaphone,
+        isActive: true,
+        items: [
+          { title: "Push Notifications", href: "/marketing/notifications" },
+          { title: "Customer Broadcasting", href: "/marketing/broadcasting" },
+        ],
+      },
+    ],
+  },
+  {
+    group: "Creator Management",
+    items: [
+      {
+        title: "Creator Management",
+        href: "#",
+        icon: UserCheck,
+        isActive: true,
+        items: [
+          { title: "Overview", href: "/creators/overview" },
+          { title: "All Creators", href: "/creators" },
+          { title: "Product Assignments", href: "/creators/assignments" },
+          { title: "Referral Links", href: "/creators/referral-links" },
+          { title: "Attributed Orders", href: "/creators/orders" },
+          { title: "Commissions", href: "/creators/commissions" },
+        ],
+      },
+    ],
+  },
+  {
+    group: "Content & Help",
+    items: [
+      { title: "Blogs", href: "/blogs", icon: FileText },
+      { title: "Support & Claims", href: "/helps", icon: LifeBuoy },
+    ],
+  },
+]
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const pathname = usePathname();
-  const activeTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+  const pathname = usePathname()
 
   return (
-    <Sidebar className="border-r border-slate-200 bg-white" {...props}>
-      <SidebarHeader className="p-4">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild className="hover:bg-slate-50 hover:text-slate-900 bg-white">
-              <a href="#">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-black text-white shadow-sm">
-                  <ServerIcon className="size-4" />
-                </div>
-                <div className="flex flex-col gap-0.5 leading-none ml-2">
-                  <span className="font-bold text-base text-[#0f172a]">Markline</span>
-                  <span className="text-xs text-slate-500 font-medium">Enterprise Admin</span>
-                </div>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+    <Sidebar className="border-r border-neutral-100 bg-white" {...props}>
+      {/* Brand Header */}
+      <SidebarHeader className="h-14 px-5 border-b border-neutral-100 flex items-center justify-between">
+        <a href="/" className="flex items-center gap-2.5">
+          <div className="flex size-7 items-center justify-center rounded-md bg-black text-white shadow-2xs">
+            <Sparkles className="size-3.5" />
+          </div>
+          <div className="flex flex-col leading-none">
+            <span className="font-bold text-sm tracking-tight text-neutral-900">Markline</span>
+            <span className="text-[10px] text-neutral-400 font-medium">Enterprise Suite</span>
+          </div>
+        </a>
       </SidebarHeader>
-      <SidebarContent className="bg-white">
-        <NavMain items={navMain} />
-      </SidebarContent>
-      <SidebarFooter className="p-4 flex flex-col gap-4 bg-white">
 
-        <SidebarMenu className="px-1 gap-1">
+      {/* Main Navigation */}
+      <SidebarContent className="bg-white px-2 py-3">
+        <NavMain sections={mainNavItems} />
+      </SidebarContent>
+
+      {/* Footer / System Settings */}
+      <SidebarFooter className="p-3 border-t border-neutral-100 bg-white">
+        <SidebarMenu className="gap-0.5">
           <SidebarMenuItem>
             <SidebarMenuButton
-              isActive={pathname === "/settings" && activeTab !== "product-groups"}
+              isActive={pathname === "/settings"}
               asChild
-              className="text-slate-500 hover:text-slate-900 hover:bg-slate-50 data-[active=true]:!text-white data-[active=true]:!bg-black data-[active=true]:!font-bold font-medium rounded-lg"
+              className="text-neutral-600 hover:text-black hover:bg-neutral-100/70 data-[active=true]:bg-black data-[active=true]:text-white data-[active=true]:font-medium text-xs rounded-md h-8 transition-colors"
             >
               <a href="/settings">
-                <SettingsIcon className="!size-5" />
+                <Settings className="size-4" />
                 <span className="ml-2">Settings</span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={pathname === "/helps"}
-              asChild
-              className="text-slate-500 hover:text-slate-900 hover:bg-slate-50 data-[active=true]:!text-white data-[active=true]:!bg-black data-[active=true]:!font-bold font-medium rounded-lg"
-            >
-              <a href="/helps">
-                <LifeBuoyIcon className="!size-5" />
-                <span className="ml-2">Support (Helps)</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
