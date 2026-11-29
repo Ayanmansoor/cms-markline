@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { revalidateTag } from 'next/cache'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -50,6 +51,8 @@ export async function POST() {
     const expiresAt = new Date(now.getTime() + 10 * 24 * 60 * 60 * 1000)
 
     const supabase = await getSupabaseClient()
+    await supabase.from('shiprocket_token').delete().gt('id', 0)
+
     const { data, error } = await supabase
       .from('shiprocket_token')
       .insert({
@@ -62,6 +65,8 @@ export async function POST() {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }
+
+    revalidateTag('shiprocket-token', 'max')
 
     const response = NextResponse.json({ success: true, token: data })
     response.cookies.set('shiprocket_token', authData.token, { maxAge: 10 * 24 * 60 * 60, path: '/' })

@@ -20,6 +20,7 @@ export const getShiprocketToken = unstable_cache(
   },
   ['shiprocket-token'], // Cache key
   {
+    tags: ['shiprocket-token'],
     revalidate: 60 * 60 * 24 * 9, // Revalidate every 9 days (in seconds)
   }
 );

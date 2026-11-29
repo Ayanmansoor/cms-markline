@@ -19,12 +19,14 @@ async function getSupabaseClient() {
   return await createServerClient()
 }
 
-// GET all shipping settings
+const ALLOWED_SHIPPING_MODES = ['FIXED', 'DISTANCE'] as const
+
+// GET all configuration rows
 export async function GET() {
   try {
     const supabase = await getSupabaseClient()
     const { data: settings, error } = await supabase
-      .from('shipping_settings')
+      .from('configuration')
       .select('*')
       .order('id', { ascending: true })
 
@@ -38,7 +40,7 @@ export async function GET() {
   }
 }
 
-// POST create new shipping setting
+// POST create new configuration row
 export async function POST(request: Request) {
   try {
     const supabase = await getSupabaseClient()
@@ -48,11 +50,17 @@ export async function POST(request: Request) {
       shipping_enabled = true,
       free_delivery_enabled = true,
       free_delivery_min_amount = 600.00,
-      shipping_charge = 79.00
+      shipping_charge = 79.00,
+      shipping_charge_mode = 'FIXED',
+      tax_enabled = true,
+      tax_rate = 5.00,
+      prices_include_tax = true,
     } = body
 
     const minAmount = Number(free_delivery_min_amount)
     const charge = Number(shipping_charge)
+    const normalizedMode = String(shipping_charge_mode || 'FIXED').toUpperCase()
+    const parsedTaxRate = Number(tax_rate)
 
     if (isNaN(minAmount) || minAmount < 0) {
       return NextResponse.json({ error: 'Invalid free delivery minimum amount' }, { status: 400 })
@@ -60,14 +68,24 @@ export async function POST(request: Request) {
     if (isNaN(charge) || charge < 0) {
       return NextResponse.json({ error: 'Invalid shipping charge' }, { status: 400 })
     }
+    if (!ALLOWED_SHIPPING_MODES.includes(normalizedMode as any)) {
+      return NextResponse.json({ error: 'Invalid shipping charge mode' }, { status: 400 })
+    }
+    if (isNaN(parsedTaxRate) || parsedTaxRate < 0 || parsedTaxRate > 100) {
+      return NextResponse.json({ error: 'Tax rate must be between 0 and 100' }, { status: 400 })
+    }
 
     const { data, error } = await supabase
-      .from('shipping_settings')
+      .from('configuration')
       .insert({
         shipping_enabled: Boolean(shipping_enabled),
         free_delivery_enabled: Boolean(free_delivery_enabled),
         free_delivery_min_amount: minAmount,
         shipping_charge: charge,
+        shipping_charge_mode: normalizedMode,
+        tax_enabled: Boolean(tax_enabled),
+        tax_rate: parsedTaxRate,
+        prices_include_tax: Boolean(prices_include_tax),
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       })

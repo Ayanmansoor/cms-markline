@@ -19,7 +19,9 @@ async function getSupabaseClient() {
   return await createServerClient()
 }
 
-// GET single shipping setting by ID
+const ALLOWED_SHIPPING_MODES = ['FIXED', 'DISTANCE'] as const
+
+// GET single configuration by ID
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -28,7 +30,7 @@ export async function GET(
     const { id } = await params
     const supabase = await getSupabaseClient()
     const { data: setting, error } = await supabase
-      .from('shipping_settings')
+      .from('configuration')
       .select('*')
       .eq('id', id)
       .single()
@@ -77,9 +79,29 @@ export async function PUT(
       }
       updatePayload.shipping_charge = charge
     }
+    if (body.shipping_charge_mode !== undefined) {
+      const normalizedMode = String(body.shipping_charge_mode).toUpperCase()
+      if (!ALLOWED_SHIPPING_MODES.includes(normalizedMode as any)) {
+        return NextResponse.json({ error: 'Invalid shipping charge mode' }, { status: 400 })
+      }
+      updatePayload.shipping_charge_mode = normalizedMode
+    }
+    if (body.tax_enabled !== undefined) {
+      updatePayload.tax_enabled = Boolean(body.tax_enabled)
+    }
+    if (body.tax_rate !== undefined) {
+      const parsedTaxRate = Number(body.tax_rate)
+      if (isNaN(parsedTaxRate) || parsedTaxRate < 0 || parsedTaxRate > 100) {
+        return NextResponse.json({ error: 'Tax rate must be between 0 and 100' }, { status: 400 })
+      }
+      updatePayload.tax_rate = parsedTaxRate
+    }
+    if (body.prices_include_tax !== undefined) {
+      updatePayload.prices_include_tax = Boolean(body.prices_include_tax)
+    }
 
     const { data, error } = await supabase
-      .from('shipping_settings')
+      .from('configuration')
       .update(updatePayload)
       .eq('id', id)
       .select()
@@ -105,7 +127,7 @@ export async function DELETE(
     const supabase = await getSupabaseClient()
 
     const { error } = await supabase
-      .from('shipping_settings')
+      .from('configuration')
       .delete()
       .eq('id', id)
 

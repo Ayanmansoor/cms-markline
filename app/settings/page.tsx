@@ -63,7 +63,7 @@ function SettingsPageContent() {
                 <BellRingIcon className="h-3.5 w-3.5" /> Header Alert
               </TabsTrigger>
               <TabsTrigger value="shipping" className="text-xs font-medium gap-1.5">
-                <Truck className="h-3.5 w-3.5" /> Shipping
+                <Truck className="h-3.5 w-3.5" /> Shipping & Tax
               </TabsTrigger>
               <TabsTrigger value="shiprocket" className="text-xs font-medium gap-1.5">
                 <Truck className="h-3.5 w-3.5" /> Shiprocket
