@@ -1,33 +1,20 @@
 import { NextResponse } from 'next/server'
-import { createClient as createServerClient } from '@/lib/supabase/server'
-import { createClient } from '@supabase/supabase-js'
-
-async function getSupabaseClient() {
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (serviceRoleKey) {
-    return createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      serviceRoleKey,
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false
-        }
-      }
-    )
-  }
-  return await createServerClient()
-}
+import { requireAdmin } from '@/lib/auth/require-admin'
+import {
+  discountPayloadSchema,
+  normalizeDiscountWriteData,
+} from '@/lib/validations/discount'
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { id } = await params
-    const supabase = await getSupabaseClient()
-
-    const { data, error } = await supabase
+    const { data, error } = await auth.supabase
       .from('discounts')
       .select('*')
       .eq('discount_id', id)
@@ -47,44 +34,26 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { id } = await params
-    const supabase = await getSupabaseClient()
     const body = await request.json()
+    const parsed = discountPayloadSchema.safeParse(body)
 
-    const {
-      name,
-      code,
-      inPercent,
-      discount_persent,
-      discount_start,
-      discount_end,
-      isMinimumRequirement,
-      purchase_amount,
-      quantity,
-      user,
-      limit_per_customer
-    } = body
-
-    if (!name) {
-      return NextResponse.json({ error: 'Name is required' }, { status: 400 })
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Validation failed' },
+        { status: 400 }
+      )
     }
 
-    const { data, error } = await supabase
+    const updateData = normalizeDiscountWriteData(parsed.data)
+
+    const { data, error } = await auth.supabase
       .from('discounts')
-      .update({
-        name,
-        code: code || null,
-        inPercent: !!inPercent,
-        discount_persent: discount_persent ? parseFloat(discount_persent) : 0,
-        discount_start: discount_start || null,
-        discount_end: discount_end || null,
-        isMinimumRequirement: !!isMinimumRequirement,
-        purchase_amount: purchase_amount !== undefined ? purchase_amount : null,
-        quantity: quantity !== undefined ? quantity : null,
-        user: user || null,
-        limit_per_customer: !!limit_per_customer
-      })
+      .update(updateData)
       .eq('discount_id', id)
       .select()
       .single()

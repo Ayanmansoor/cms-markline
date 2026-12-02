@@ -50,7 +50,9 @@ export function DiscountTable({
             <TableHeader>
               <TableRow className="bg-muted/50">
                 <TableHead className="text-xs font-semibold">Discount Name</TableHead>
-                <TableHead className="text-xs font-semibold">Percentage</TableHead>
+                <TableHead className="text-xs font-semibold">Type</TableHead>
+                <TableHead className="text-xs font-semibold">Value</TableHead>
+                <TableHead className="text-xs font-semibold">Display</TableHead>
                 <TableHead className="text-xs font-semibold">Validity Window</TableHead>
                 <TableHead className="text-xs font-semibold">Status</TableHead>
                 <TableHead className="text-xs font-semibold text-right">Actions</TableHead>
@@ -68,7 +70,10 @@ export function DiscountTable({
                 let status = discount.status || "Active"
                 let badgeVariant: "default" | "secondary" | "destructive" = "default"
 
-                if (endDate && now > endDate) {
+                if (discount.is_active === false || status === "Inactive") {
+                  status = "Inactive"
+                  badgeVariant = "secondary"
+                } else if (endDate && now > endDate) {
                   status = "Expired"
                   badgeVariant = "destructive"
                 } else if (startDate && now < startDate) {
@@ -97,16 +102,64 @@ export function DiscountTable({
                     ? `Starts ${formatFormattedDate(startDate)}`
                     : "No expiry"
 
+                const categoryLabel =
+                  discount.discount_type_label ||
+                  (discount.discount_type === "ONLINE_PAYMENT"
+                    ? "Online Payment"
+                    : discount.discount_type === "PROMOTIONAL"
+                    ? "Promotional"
+                    : "Coupon")
+
+                const valueLabel = discount.inPercent !== false
+                  ? `${discount.discount_persent ?? 0}% OFF`
+                  : `₹${discount.discount_persent ?? 0} OFF`
+
                 return (
                   <TableRow key={discount.id || discount.discount_id} className="hover:bg-muted/30 text-xs">
                     <TableCell className="font-medium py-3">
                       <div>
                         <p className="font-bold text-foreground">{discount.name}</p>
-                        <p className="text-[11px] text-muted-foreground">ID: #{discount.id || discount.discount_id}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          ID: #{discount.id || discount.discount_id}
+                          {discount.code ? ` • Code: ${discount.code}` : ""}
+                        </p>
                       </div>
                     </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className={
+                          discount.discount_type === "ONLINE_PAYMENT"
+                            ? "text-[11px] font-semibold bg-blue-50 text-blue-700 border-blue-200"
+                            : discount.discount_type === "PROMOTIONAL"
+                            ? "text-[11px] font-semibold bg-purple-50 text-purple-700 border-purple-200"
+                            : "text-[11px] font-semibold bg-slate-50 text-slate-700 border-slate-200"
+                        }
+                      >
+                        {categoryLabel}
+                      </Badge>
+                    </TableCell>
                     <TableCell className="font-bold text-primary text-sm">
-                      {discount.discount_persent || discount.percentage || 0}% OFF
+                      {valueLabel}
+                    </TableCell>
+                    <TableCell>
+                      {discount.show_on_product_card ? (
+                        <div className="space-y-0.5">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200"
+                          >
+                            Product Card
+                          </Badge>
+                          {discount.product_card_label && (
+                            <p className="text-[10px] text-muted-foreground">
+                              {discount.product_card_label}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {validityWindow}

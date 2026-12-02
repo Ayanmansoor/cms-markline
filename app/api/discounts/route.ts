@@ -1,39 +1,30 @@
 import { NextResponse } from 'next/server'
-import { createClient as createServerClient } from '@/lib/supabase/server'
-import { createClient } from '@supabase/supabase-js'
-
-async function getSupabaseClient() {
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (serviceRoleKey) {
-    return createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      serviceRoleKey,
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false
-        }
-      }
-    )
-  }
-  return await createServerClient()
-}
-
+import { requireAdmin } from '@/lib/auth/require-admin'
+import {
+  DISCOUNT_CATEGORY_LABELS,
+  discountPayloadSchema,
+  formatProductCardDiscountLabel,
+  normalizeDiscountWriteData,
+  type DiscountCategory,
+} from '@/lib/validations/discount'
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { searchParams } = new URL(request.url)
-    const page = searchParams.get('page') ? parseInt(searchParams.get('page')!) : 1
-    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : 10
-    const statusFilter = searchParams.get('status') || 'all' // all, active, upcoming, expired
+    const page = searchParams.get('page') ? parseInt(searchParams.get('page')!, 10) : 1
+    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!, 10) : 10
+    const statusFilter = searchParams.get('status') || 'all'
     const from = (page - 1) * limit
     const to = from + limit - 1
 
-    const supabase = await getSupabaseClient()
-
-    const { data: discounts, error, count } = await supabase
+    const { supabase } = auth
+    const { data: discounts, error } = await supabase
       .from('discounts')
-      .select('*', { count: 'exact' })
+      .select('*')
+      .order('created_at', { ascending: false })
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 })
@@ -41,16 +32,22 @@ export async function GET(request: Request) {
 
     const now = new Date()
 
-    const mappedDiscounts = discounts.map((d: any) => {
-      let status: 'Active' | 'Upcoming' | 'Expired' = 'Active'
+    const mappedDiscounts = (discounts || []).map((d: any) => {
+      let status: 'Active' | 'Upcoming' | 'Expired' | 'Inactive' = 'Active'
       let statusDot = 'bg-emerald-500'
       let statusColor = 'text-emerald-600'
       let validityColor = 'text-emerald-500'
-      
+
       const startDate = d.discount_start ? new Date(d.discount_start) : null
       const endDate = d.discount_end ? new Date(d.discount_end) : null
+      const isActiveFlag = d.is_active !== false
 
-      if (startDate && now < startDate) {
+      if (!isActiveFlag) {
+        status = 'Inactive'
+        statusDot = 'bg-slate-400'
+        statusColor = 'text-slate-600'
+        validityColor = 'text-slate-400'
+      } else if (startDate && now < startDate) {
         status = 'Upcoming'
         statusDot = 'bg-blue-600'
         statusColor = 'text-blue-600'
@@ -66,24 +63,48 @@ export async function GET(request: Request) {
         if (!dateStr) return ''
         return new Date(dateStr).toLocaleDateString('en-US', {
           month: 'short',
-          day: 'numeric'
+          day: 'numeric',
         })
       }
 
-      const validityMain = (d.discount_start && d.discount_end)
-        ? `${formatDate(d.discount_start)} - ${formatDate(d.discount_end)}`
-        : 'Ongoing'
+      const validityMain =
+        d.discount_start && d.discount_end
+          ? `${formatDate(d.discount_start)} - ${formatDate(d.discount_end)}`
+          : 'Ongoing'
 
-      const validitySub = status === 'Active' ? 'Active' : status === 'Upcoming' ? 'Scheduled' : 'Expired'
+      const validitySub =
+        status === 'Active'
+          ? 'Active'
+          : status === 'Upcoming'
+          ? 'Scheduled'
+          : status === 'Inactive'
+          ? 'Inactive'
+          : 'Expired'
 
       const usageCount = d.usage || 0
-      const totalCapacity = 2500 // Mock capacity threshold
-      const progress = status === 'Expired' ? 100 : Math.min(100, Math.round((usageCount / totalCapacity) * 100))
+      const totalCapacity = 2500
+      const progress =
+        status === 'Expired' ? 100 : Math.min(100, Math.round((usageCount / totalCapacity) * 100))
+
+      const category = (d.discount_type || 'COUPON') as DiscountCategory
 
       return {
         id: d.discount_id,
+        discount_id: d.discount_id,
         name: d.name || 'Unnamed Discount',
-        code: d.code || (d.name ? d.name.toUpperCase().replace(/\s+/g, '') : 'PROMO'),
+        code: d.code || null,
+        discount_type: category,
+        discount_type_label: DISCOUNT_CATEGORY_LABELS[category] || 'Coupon',
+        payment_method: d.payment_method || null,
+        is_active: isActiveFlag,
+        show_on_product_card: Boolean(d.show_on_product_card),
+        product_card_label: d.show_on_product_card
+          ? formatProductCardDiscountLabel(d.discount_persent, Boolean(d.inPercent))
+          : null,
+        inPercent: Boolean(d.inPercent),
+        discount_persent: Number(d.discount_persent || 0),
+        discount_start: d.discount_start,
+        discount_end: d.discount_end,
         type: d.inPercent ? 'PERCENTAGE' : 'FIXED AMOUNT',
         percentage: d.inPercent ? `${d.discount_persent}%` : `₹${d.discount_persent}`,
         validityMain,
@@ -94,24 +115,31 @@ export async function GET(request: Request) {
         statusDot,
         usage: usageCount,
         progress,
-        progressColor: status === 'Active' ? 'bg-emerald-500' : status === 'Upcoming' ? 'bg-blue-500' : 'bg-red-500',
+        progressColor:
+          status === 'Active'
+            ? 'bg-emerald-500'
+            : status === 'Upcoming'
+            ? 'bg-blue-500'
+            : status === 'Inactive'
+            ? 'bg-slate-400'
+            : 'bg-red-500',
         user: d.user || null,
-        limit_per_customer: !!d.limit_per_customer
+        limit_per_customer: !!d.limit_per_customer,
       }
     })
 
-    // Filter by status if requested
     let filteredDiscounts = mappedDiscounts
     if (statusFilter !== 'all') {
-      filteredDiscounts = mappedDiscounts.filter((d: any) => d.status.toLowerCase() === statusFilter.toLowerCase())
+      filteredDiscounts = mappedDiscounts.filter(
+        (d: any) => d.status.toLowerCase() === statusFilter.toLowerCase()
+      )
     }
 
     const paginatedDiscounts = filteredDiscounts.slice(from, to + 1)
 
-    // Calculate metrics
     const activeCount = mappedDiscounts.filter((d: any) => d.status === 'Active').length
     const upcomingCount = mappedDiscounts.filter((d: any) => d.status === 'Upcoming').length
-    const totalUsage = discounts.reduce((acc: number, curr: any) => acc + (curr.usage || 0), 0)
+    const totalUsage = (discounts || []).reduce((acc: number, curr: any) => acc + (curr.usage || 0), 0)
 
     return NextResponse.json({
       success: true,
@@ -120,8 +148,8 @@ export async function GET(request: Request) {
       metrics: {
         activeCount,
         upcomingCount,
-        totalUsage
-      }
+        totalUsage,
+      },
     })
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
@@ -129,31 +157,28 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  try {
-    const supabase = await getSupabaseClient()
-    const body = await request.json()
-    const { name, code, inPercent, discount_persent, discount_start, discount_end, isMinimumRequirement, purchase_amount, quantity, user, limit_per_customer } = body
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
 
-    if (!name) {
-      return NextResponse.json({ error: 'Name is required' }, { status: 400 })
+  try {
+    const body = await request.json()
+    const parsed = discountPayloadSchema.safeParse(body)
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Validation failed' },
+        { status: 400 }
+      )
     }
 
-    const { data, error } = await supabase
+    const insertData = {
+      ...normalizeDiscountWriteData(parsed.data),
+      usage: 0,
+    }
+
+    const { data, error } = await auth.supabase
       .from('discounts')
-      .insert({
-        name,
-        code: code || null,
-        inPercent: !!inPercent,
-        discount_persent: discount_persent ? parseFloat(discount_persent) : 0,
-        discount_start: discount_start || null,
-        discount_end: discount_end || null,
-        usage: 0,
-        isMinimumRequirement: !!isMinimumRequirement,
-        purchase_amount: purchase_amount !== undefined ? purchase_amount : null,
-        quantity: quantity !== undefined ? quantity : null,
-        user: user || null,
-        limit_per_customer: !!limit_per_customer
-      })
+      .insert(insertData)
       .select()
       .single()
 
@@ -168,6 +193,9 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
@@ -175,8 +203,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Missing discount ID' }, { status: 400 })
     }
 
-    const supabase = await getSupabaseClient()
-    const { error } = await supabase
+    const { error } = await auth.supabase
       .from('discounts')
       .delete()
       .eq('discount_id', id)
