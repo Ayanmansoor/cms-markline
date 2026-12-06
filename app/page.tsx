@@ -9,14 +9,12 @@ import { SiteHeader } from "@/components/site-header"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
 import { MetricCard } from "@/components/dashboard/metric-card"
-import { MetricSparkline } from "@/components/dashboard/metric-sparkline"
 import { RecentOrdersTable } from "@/components/dashboard/recent-orders-table"
 import { TopSellingProducts } from "@/components/dashboard/top-selling-products"
 import { SalesVelocityChart } from "@/components/dashboard/sales-velocity-chart"
 import {
   Download,
   Plus,
-  Sparkles,
   PackageCheck,
   AlertTriangle,
   ArrowRight,
@@ -138,81 +136,79 @@ export default function DashboardPage() {
   return (
     <SidebarProvider>
       <AppSidebar variant="inset" />
-      <SidebarInset className="bg-neutral-50/40">
+      <SidebarInset className="bg-[#FAFAFA]">
         <SiteHeader />
 
-        <main className="flex flex-1 flex-col p-6 gap-6 max-w-7xl">
+        <main className="flex flex-1 flex-col p-6 gap-6 max-w-[1440px]">
           {/* Header with Title & Action Buttons */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex size-9 items-center justify-center rounded-md bg-black text-white shadow-xs">
-                <Sparkles className="size-4" />
-              </div>
-              <div>
-                <h1 className="text-lg font-bold tracking-tight text-neutral-900 leading-tight">
-                  Dashboard Overview
-                </h1>
-                <p className="text-xs text-neutral-500">
-                  Live real-time performance, inventory stock, and pipeline from Supabase.
-                </p>
-              </div>
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-neutral-900 leading-tight">
+                Dashboard
+              </h1>
+              <p className="text-[13px] text-neutral-500 mt-0.5">
+                Monitor store revenue, order pipeline, and inventory health
+              </p>
             </div>
 
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-1.5 text-xs text-neutral-700 border-neutral-200 bg-white hover:bg-neutral-50 rounded-md shadow-xs h-8"
+                className="gap-1.5 text-xs font-medium text-neutral-700 border-neutral-200 bg-white hover:bg-neutral-50 rounded-lg h-8 px-3 transition-colors"
               >
-                <Download className="size-3.5" />
+                <Download className="size-3.5 text-neutral-500" strokeWidth={1.5} />
                 <span>Export CSV</span>
               </Button>
               <Button
                 asChild
                 size="sm"
-                className="gap-1.5 bg-black text-white hover:bg-neutral-800 rounded-md shadow-xs h-8 font-medium"
+                className="gap-1.5 bg-neutral-900 text-white hover:bg-neutral-800 rounded-lg h-8 px-3 text-xs font-medium transition-colors"
               >
                 <Link href="/products/create">
-                  <Plus className="size-3.5" />
-                  <span>Add Product</span>
+                  <Plus className="size-3.5" strokeWidth={1.5} />
+                  <span>Add product</span>
                 </Link>
               </Button>
             </div>
           </div>
 
-          {/* View Tab Bar & Real Time Range Selector */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-200/80 pb-2">
-            <div className="flex items-center gap-1">
+          {/* Underline Tab Bar & Time Range Selector */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-200">
+            <div className="flex items-center gap-6">
               {tabs.map((tab) => {
                 const isActive = activeTab === tab.id
                 return (
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                    className={`relative pb-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
                       isActive
-                        ? "bg-white text-black border border-neutral-200/80 shadow-xs"
-                        : "text-neutral-500 hover:text-black hover:bg-neutral-100/60"
+                        ? "text-neutral-900"
+                        : "text-neutral-500 hover:text-neutral-900"
                     }`}
                   >
                     {tab.label}
+                    {isActive && (
+                      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-neutral-900 rounded-full" />
+                    )}
                   </button>
                 )
               })}
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="inline-flex items-center gap-1 bg-neutral-100/80 p-0.5 rounded-md border border-neutral-200/60">
+            <div className="flex items-center gap-1 pb-2">
+              <div className="inline-flex items-center gap-1 bg-neutral-100 p-0.5 rounded-lg border border-neutral-200">
                 {timeRanges.map((range) => {
                   const isActive = timeRange === range.value
                   return (
                     <button
                       key={range.value}
                       onClick={() => setTimeRange(range.value)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer tabular-nums ${
                         isActive
-                          ? "bg-black text-white shadow-xs font-semibold"
-                          : "text-neutral-500 hover:text-black hover:bg-neutral-200/60"
+                          ? "bg-white text-neutral-900 border border-neutral-200/80 shadow-2xs"
+                          : "text-neutral-500 hover:text-neutral-900"
                       }`}
                     >
                       {range.label}
@@ -223,128 +219,92 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Real KPI Metrics Grid - 5 Cards including Real Stock Metric */}
+          {/* KPI Metrics Grid - 5 Clean Stat Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <MetricCard
-              title="Total Revenue"
+              title="Total revenue"
               value={isAnalyticsLoading ? "..." : metrics.totalRevenue.value}
               trend={metrics.totalRevenue.trend}
               trendType={metrics.totalRevenue.trendType as "up" | "down"}
-              subtitle="Valid completed orders"
-              chart={
-                <MetricSparkline
-                  data={metrics.totalRevenue.sparkline}
-                  color="#10b981"
-                  isFill={true}
-                />
-              }
+              subtitle="Completed orders"
             />
 
             <MetricCard
-              title="Active Orders"
+              title="Active orders"
               value={isAnalyticsLoading ? "..." : metrics.activeOrders.value}
               trend={metrics.activeOrders.trend}
               trendType={metrics.activeOrders.trendType as "up" | "down"}
-              subtitle="In database pipeline"
-              chart={
-                <MetricSparkline
-                  data={metrics.activeOrders.sparkline}
-                  color="#10b981"
-                  isFill={false}
-                />
-              }
+              subtitle="In fulfillment pipeline"
             />
 
-            {/* REAL STOCK METRIC CARD */}
             <MetricCard
-              title="Inventory Stock"
+              title="Inventory stock"
               value={isAnalyticsLoading ? "..." : stockInfo.value}
               trend={stockInfo.trend}
               trendType={stockInfo.trendType as "up" | "down" | "warning"}
-              subtitle={`${stockInfo.totalSKUs} SKUs • Valued ${stockInfo.inventoryValue}`}
-              chart={
-                <MetricSparkline
-                  data={stockInfo.sparkline}
-                  color={stockInfo.lowStockCount > 0 ? "#f59e0b" : "#10b981"}
-                  isFill={false}
-                />
-              }
+              subtitle={`${stockInfo.totalSKUs} SKUs · ${stockInfo.inventoryValue}`}
             />
 
             <MetricCard
-              title="Conversion Rate"
+              title="Conversion rate"
               value={isAnalyticsLoading ? "..." : metrics.conversionRate.value}
               trend={metrics.conversionRate.trend}
               trendType={metrics.conversionRate.trendType as "up" | "down"}
-              subtitle="Orders / Sessions"
-              chart={
-                <MetricSparkline
-                  data={metrics.conversionRate.sparkline}
-                  color={metrics.conversionRate.trendType === "down" ? "#f43f5e" : "#10b981"}
-                  isFill={false}
-                />
-              }
+              subtitle="Orders per session"
             />
 
             <MetricCard
-              title="Avg. Order Value"
+              title="Avg. order value"
               value={isAnalyticsLoading ? "..." : metrics.avgOrderValue.value}
               trend={metrics.avgOrderValue.trend}
               trendType={metrics.avgOrderValue.trendType as "up" | "down"}
               subtitle="Revenue per order"
-              chart={
-                <MetricSparkline
-                  data={metrics.avgOrderValue.sparkline}
-                  color="#10b981"
-                  isFill={false}
-                />
-              }
             />
           </div>
 
-          {/* Quick Stock & Warehouse Health Strip */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-neutral-200/80 rounded-md p-3 shadow-xs">
+          {/* Warehouse Inventory Health Strip */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-neutral-200 rounded-xl p-4">
             <div className="flex items-center gap-3">
-              <div className="size-8 rounded-md bg-neutral-100 flex items-center justify-center shrink-0">
-                <Boxes className="size-4 text-neutral-700" />
+              <div className="size-8 rounded-lg bg-neutral-100 border border-neutral-200/80 flex items-center justify-center shrink-0">
+                <Boxes className="size-4 text-neutral-600" strokeWidth={1.5} />
               </div>
               <div className="flex flex-col">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-neutral-900">
-                    Warehouse Inventory Health
+                  <span className="text-[13px] font-medium text-neutral-900">
+                    Warehouse inventory health
                   </span>
-                  <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-1.5 py-0.2 rounded border border-emerald-200/60">
-                    {stockInfo.availabilityRate || "100%"} Available
+                  <span className="text-[11px] bg-emerald-50 text-emerald-700 font-medium px-2 py-0.5 rounded-md border border-emerald-200/80 tabular-nums">
+                    {stockInfo.availabilityRate || "100%"} available
                   </span>
                 </div>
-                <p className="text-[11px] text-neutral-400">
-                  {stockInfo.value} physical units across {stockInfo.totalSKUs} variants • Total valuation {stockInfo.inventoryValue}
+                <p className="text-xs text-neutral-500 mt-0.5 tabular-nums">
+                  {stockInfo.value} units across {stockInfo.totalSKUs} variants · Total valuation {stockInfo.inventoryValue}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-3">
               {stockInfo.lowStockCount > 0 ? (
-                <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200/60 px-2 py-1 rounded-md font-medium">
-                  <AlertTriangle className="size-3.5" />
-                  <span>{stockInfo.lowStockCount} SKUs Low Stock (&le; 10 units)</span>
+                <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-lg font-medium tabular-nums">
+                  <AlertTriangle className="size-3.5" strokeWidth={1.5} />
+                  <span>{stockInfo.lowStockCount} SKUs low stock (&le; 10 units)</span>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-1 rounded-md font-medium">
-                  <PackageCheck className="size-3.5" />
-                  <span>All SKUs Optimally Stocked</span>
+                <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-lg font-medium">
+                  <PackageCheck className="size-3.5" strokeWidth={1.5} />
+                  <span>All SKUs stocked</span>
                 </div>
               )}
 
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 asChild
-                className="text-xs font-medium text-neutral-600 hover:text-black gap-1 h-7 px-2"
+                className="text-xs font-medium text-neutral-700 border-neutral-200 hover:bg-neutral-50 rounded-lg gap-1.5 h-8 px-3 transition-colors"
               >
                 <Link href="/products">
-                  <span>Manage Catalog</span>
-                  <ArrowRight className="size-3" />
+                  <span>Manage catalog</span>
+                  <ArrowRight className="size-3.5 text-neutral-500" strokeWidth={1.5} />
                 </Link>
               </Button>
             </div>

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { evaluateCommissionEligibility } from '@/lib/creator/commission'
+import { formatCouponDiscountLabel, getCouponLifecycleStatus } from '@/lib/creator/coupon'
 
 function getDateBounds(range: string | null, fromParam: string | null, toParam: string | null) {
   const now = new Date()
@@ -466,13 +467,25 @@ export async function fetchCreatorReferralLinks(
   }
 
   const linkIds = links.map((l: any) => l.id)
+  const couponIds = Array.from(
+    new Set(links.map((l: any) => l.audience_coupon_id).filter(Boolean))
+  ) as string[]
   const clickCountMap = new Map<string, number>()
   const orderCountMap = new Map<string, number>()
+  const couponMap = new Map<string, any>()
 
   if (linkIds.length > 0) {
-    const [{ data: clicks }, { data: attrs }] = await Promise.all([
+    const [{ data: clicks }, { data: attrs }, { data: coupons }] = await Promise.all([
       supabase.from('creator_referral_clicks').select('referral_link_id').in('referral_link_id', linkIds),
       supabase.from('creator_order_attributions').select('referral_link_id').in('referral_link_id', linkIds),
+      couponIds.length > 0
+        ? supabase
+            .from('coupons')
+            .select(
+              'coupon_id, code, title, description, coupon_type, discount_type, discount_value, minimum_order_amount, maximum_discount_amount, usage_limit, per_user_limit, starts_at, expires_at, is_active'
+            )
+            .in('coupon_id', couponIds)
+        : Promise.resolve({ data: [] as any[] }),
     ])
 
     for (const c of clicks || []) {
@@ -481,6 +494,13 @@ export async function fetchCreatorReferralLinks(
     for (const a of attrs || []) {
       orderCountMap.set(a.referral_link_id, (orderCountMap.get(a.referral_link_id) || 0) + 1)
     }
+    for (const cp of coupons || []) {
+      couponMap.set(cp.coupon_id, {
+        ...cp,
+        status: getCouponLifecycleStatus(cp),
+        discount_label: formatCouponDiscountLabel(cp),
+      })
+    }
   }
 
   return {
@@ -488,6 +508,7 @@ export async function fetchCreatorReferralLinks(
     links: links.map((l: any) => ({
       ...l,
       creators: l.creator_product_assignments?.creators || null,
+      audience_coupon: l.audience_coupon_id ? couponMap.get(l.audience_coupon_id) || null : null,
       clicksCount: clickCountMap.get(l.id) || 0,
       ordersCount: orderCountMap.get(l.id) || 0,
     })),
@@ -695,6 +716,7 @@ export async function fetchReferralLinkDetail(supabase: SupabaseClient, id: stri
     { data: clicks, count: totalClicksCount },
     { data: attributions },
     { data: commissions },
+    { data: audienceCouponRow },
   ] = await Promise.all([
     supabase
       .from('creator_referral_clicks')
@@ -734,7 +756,24 @@ export async function fetchReferralLinkDetail(supabase: SupabaseClient, id: stri
       .eq('referral_link_id', id)
       .order('created_at', { ascending: false })
       .limit(100),
+    link.audience_coupon_id
+      ? supabase
+          .from('coupons')
+          .select(
+            'coupon_id, code, title, description, coupon_type, discount_type, discount_value, minimum_order_amount, maximum_discount_amount, usage_limit, per_user_limit, starts_at, expires_at, is_active'
+          )
+          .eq('coupon_id', link.audience_coupon_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ])
+
+  const audienceCoupon = audienceCouponRow
+    ? {
+        ...audienceCouponRow,
+        status: getCouponLifecycleStatus(audienceCouponRow),
+        discount_label: formatCouponDiscountLabel(audienceCouponRow),
+      }
+    : null
 
   const clickRows = clicks || []
   const uniqueVisitors = new Set(clickRows.map((c) => c.visitor_token_hash)).size
@@ -773,7 +812,10 @@ export async function fetchReferralLinkDetail(supabase: SupabaseClient, id: stri
 
   return {
     success: true,
-    link,
+    link: {
+      ...link,
+      audience_coupon: audienceCoupon,
+    },
     stats: {
       totalClicks,
       uniqueVisitors,

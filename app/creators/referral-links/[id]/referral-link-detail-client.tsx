@@ -33,6 +33,8 @@ import {
   formatINR,
 } from "../../components/creator-badges"
 import { EditReferralLinkDialog } from "../../components/edit-referral-link-dialog"
+import { CouponStatusBadge } from "../../components/audience-coupon-selector"
+import { formatCouponDiscountLabel, getCouponLifecycleStatus } from "@/lib/creator/coupon"
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
@@ -187,6 +189,69 @@ export function ReferralLinkDetailClient({
                 </a>
               </div>
               {creator && <CreatorStatusBadge status={creator.status} />}
+            </CardContent>
+          </Card>
+
+          {/* Audience Coupon Card */}
+          <Card className="bg-white border shadow-2xs">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {link.audience_coupon ? (
+                <>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        Audience Coupon:
+                      </span>
+                      <span className="font-mono text-xs font-bold text-foreground">
+                        {link.audience_coupon.code}
+                      </span>
+                      <span className="text-xs font-semibold text-emerald-700">
+                        {link.audience_coupon.discount_label ||
+                          formatCouponDiscountLabel(link.audience_coupon)}
+                      </span>
+                      <CouponStatusBadge
+                        status={
+                          link.audience_coupon.status ||
+                          getCouponLifecycleStatus(link.audience_coupon)
+                        }
+                      />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {link.audience_coupon.title || "Audience Offer"} • Min order ₹
+                      {Number(link.audience_coupon.minimum_order_amount || 0)} •{" "}
+                      {link.audience_coupon.maximum_discount_amount
+                        ? `Max discount ₹${link.audience_coupon.maximum_discount_amount}`
+                        : "No max cap"}{" "}
+                      •{" "}
+                      {link.audience_coupon.expires_at
+                        ? `Expires ${formatDate(link.audience_coupon.expires_at)}`
+                        : "No expiry"}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditOpen(true)}
+                    className="h-8 text-xs shrink-0"
+                  >
+                    Change / Remove Coupon
+                  </Button>
+                </>
+              ) : (
+                <div className="flex items-center justify-between w-full gap-3">
+                  <span className="text-xs text-muted-foreground">
+                    No audience coupon assigned
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditOpen(true)}
+                    className="h-8 text-xs"
+                  >
+                    Assign Coupon
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
 

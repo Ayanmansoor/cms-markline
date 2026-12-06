@@ -3,6 +3,7 @@ import { requireAdmin } from '@/lib/auth/require-admin'
 import { createReferralLinkSchema } from '@/lib/validations/creator'
 import { fetchCreatorReferralLinks } from '@/lib/queries/creators'
 import { buildEncryptedReferralUrl } from '@/lib/creator/referral-token'
+import { validateAssignableAudienceCoupon } from '@/lib/creator/coupon'
 
 function generateAutoCode(fullName: string): string {
   const prefix =
@@ -93,6 +94,15 @@ export async function POST(request: Request) {
       )
     }
 
+    let audienceCouponId: string | null = null
+    if (payload.audience_coupon_id) {
+      const check = await validateAssignableAudienceCoupon(supabase, payload.audience_coupon_id)
+      if (!check.valid) {
+        return NextResponse.json({ error: check.error }, { status: 400 })
+      }
+      audienceCouponId = check.coupon.coupon_id
+    }
+
     const productSlug = (assignment as any).product?.slug
     const destUrl = buildEncryptedReferralUrl(productSlug, {
       rc: finalCode,
@@ -111,6 +121,7 @@ export async function POST(request: Request) {
         commission_value: payload.commission_value,
         attribution_days: payload.attribution_days || 30,
         is_active: payload.is_active ?? true,
+        audience_coupon_id: audienceCouponId,
       })
       .select(
         `

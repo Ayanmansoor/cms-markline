@@ -138,8 +138,14 @@ export async function POST(request: Request) {
       per_user_limit,
       starts_at,
       expires_at,
-      is_active
+      is_active,
+      coupon_type
     } = body
+
+    const normalizedCouponType = String(coupon_type || 'PUBLIC').toUpperCase()
+    if (normalizedCouponType !== 'PUBLIC' && normalizedCouponType !== 'CREATOR') {
+      return NextResponse.json({ error: 'Invalid coupon type' }, { status: 400 })
+    }
 
     if (!code || !title) {
       return NextResponse.json({ error: 'Code and Title are required' }, { status: 400 })
@@ -162,7 +168,8 @@ export async function POST(request: Request) {
       per_user_limit: per_user_limit ? parseInt(per_user_limit) : 1,
       starts_at: starts_at || null,
       expires_at: expires_at || null,
-      is_active: !!is_active
+      is_active: !!is_active,
+      coupon_type: normalizedCouponType
     }
 
     const { data, error } = await supabase

@@ -25,6 +25,7 @@ import {
   buildStorefrontProductBaseUrl,
   isValidMarklineDestinationUrl,
 } from "@/lib/validations/creator"
+import { AudienceCouponSelector } from "./audience-coupon-selector"
 
 const createReferralLinkFormSchema = z
   .object({
@@ -48,6 +49,7 @@ const createReferralLinkFormSchema = z
     commission_value: z.number().min(0, "Commission cannot be negative"),
     attribution_days: z.number().int().min(1, "Minimum 1 day").max(365, "Maximum 365 days"),
     is_active: z.boolean(),
+    audience_coupon_id: z.string().uuid().optional().nullable(),
   })
   .refine(
     (data) => !(data.commission_type === "percentage" && data.commission_value > 100),
@@ -101,6 +103,7 @@ export function CreateReferralLinkDialog({
       commission_value: 10,
       attribution_days: 30,
       is_active: true,
+      audience_coupon_id: null,
     },
   })
 
@@ -114,6 +117,7 @@ export function CreateReferralLinkDialog({
         commission_value: 10,
         attribution_days: 30,
         is_active: true,
+        audience_coupon_id: null,
       })
     }
   }, [open, reset])
@@ -122,6 +126,7 @@ export function CreateReferralLinkDialog({
   const referralCode = watch("referral_code")
   const commissionType = watch("commission_type")
   const isActive = watch("is_active")
+  const audienceCouponId = watch("audience_coupon_id")
 
   const { data: assignmentsFilterRes } = useQuery({
     queryKey: ["creator-assignments-filter", creatorId, "create"],
@@ -155,6 +160,7 @@ export function CreateReferralLinkDialog({
         commission_value: values.commission_value,
         attribution_days: values.attribution_days,
         is_active: values.is_active,
+        audience_coupon_id: values.audience_coupon_id || null,
       }),
     onSuccess: () => {
       toast.success("Referral link generated")
@@ -295,6 +301,11 @@ export function CreateReferralLinkDialog({
               <Switch checked={isActive} onCheckedChange={(v) => setValue("is_active", v)} />
             </div>
           </div>
+
+          <AudienceCouponSelector
+            value={audienceCouponId}
+            onChange={(id) => setValue("audience_coupon_id", id, { shouldValidate: true })}
+          />
 
           <DialogFooter className="pt-2">
             <Button

@@ -119,7 +119,19 @@ export function CouponTable({
                   <TableRow key={coupon.id || coupon.coupon_id} className="hover:bg-muted/30 text-xs">
                     <TableCell className="font-medium py-3">
                       <div>
-                        <p className="font-bold text-foreground tracking-wide font-mono text-sm">{coupon.code}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-foreground tracking-wide font-mono text-sm">{coupon.code}</p>
+                          <Badge
+                            variant="outline"
+                            className={
+                              String(coupon.coupon_type || "PUBLIC").toUpperCase() === "CREATOR"
+                                ? "text-[10px] font-semibold bg-blue-50 text-blue-700 border-blue-200"
+                                : "text-[10px] font-semibold bg-slate-50 text-slate-600 border-slate-200"
+                            }
+                          >
+                            {String(coupon.coupon_type || "PUBLIC").toUpperCase() === "CREATOR" ? "Creator" : "Public"}
+                          </Badge>
+                        </div>
                         <p className="text-[11px] text-muted-foreground">{coupon.title || "No description"}</p>
                       </div>
                     </TableCell>

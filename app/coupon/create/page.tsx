@@ -19,6 +19,7 @@ interface CouponFormValues {
   code: string
   title: string
   description: string
+  couponType: "PUBLIC" | "CREATOR"
   discountType: "Percentage" | "Fixed" | "Free Shipping"
   discountValue: string
   minimumOrderAmount: string
@@ -41,6 +42,7 @@ const defaultFormValues: CouponFormValues = {
   code: "",
   title: "",
   description: "",
+  couponType: "PUBLIC",
   discountType: "Percentage",
   discountValue: "15",
   minimumOrderAmount: "0",
@@ -142,7 +144,8 @@ export default function CreateCouponPage() {
       per_user_limit: parseInt(v.perUserLimit) || 1,
       starts_at: v.startsAt ? new Date(v.startsAt).toISOString() : new Date().toISOString(),
       expires_at: v.noExpiry || !v.expiresAt ? null : new Date(v.expiresAt).toISOString(),
-      is_active: v.isActive
+      is_active: v.isActive,
+      coupon_type: v.couponType,
     }
 
     createCouponMutation.mutate(payload)
@@ -215,6 +218,24 @@ export default function CreateCouponPage() {
                         placeholder="e.g. Save 30% during monsoon sale" 
                       />
                     </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold text-slate-700">Coupon Type</Label>
+                    <Controller
+                      name="couponType"
+                      control={control}
+                      render={({ field }) => (
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <SelectTrigger className="w-full border-slate-200 text-slate-900 text-xs font-semibold h-10">
+                            <SelectValue placeholder="Select coupon type" />
+                          </SelectTrigger>
+                          <SelectContent className="bg-white border border-slate-200 text-slate-900 shadow-md">
+                            <SelectItem value="PUBLIC" className="text-xs font-semibold">Public (Storefront)</SelectItem>
+                            <SelectItem value="CREATOR" className="text-xs font-semibold">Creator (Audience Referral)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label className="text-xs font-bold text-slate-700">Description (Internal or Customer Facing)</Label>

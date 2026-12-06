@@ -58,6 +58,16 @@ export const creatorService = {
     return res.data
   },
 
+  getAssignableCoupons: async (params?: {
+    coupon_type?: 'CREATOR' | 'PUBLIC' | 'ALL'
+    search?: string
+  }) => {
+    const res = await apiClient.get('/api/creators/coupons', {
+      params: { coupon_type: 'CREATOR', ...params },
+    })
+    return res.data
+  },
+
   getReferralLinks: async (params?: { creatorId?: string; status?: string; search?: string }) => {
     const res = await apiClient.get('/api/creators/referral-links', { params })
     return res.data

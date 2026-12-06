@@ -121,6 +121,7 @@ export const createReferralLinkSchema = z
     commission_value: z.coerce.number().min(0, 'Commission cannot be negative'),
     attribution_days: z.coerce.number().int().min(1).max(365).default(30),
     is_active: z.boolean().default(true),
+    audience_coupon_id: z.string().uuid('Invalid coupon ID').optional().nullable(),
   })
   .refine(
     (data) => !(data.commission_type === 'percentage' && data.commission_value > 100),
@@ -145,6 +146,7 @@ export const updateReferralLinkSchema = z
     commission_value: z.coerce.number().min(0).optional(),
     attribution_days: z.coerce.number().int().min(1).max(365).optional(),
     is_active: z.boolean().optional(),
+    audience_coupon_id: z.string().uuid('Invalid coupon ID').optional().nullable(),
   })
   .refine(
     (data) =>

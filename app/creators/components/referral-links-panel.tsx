@@ -21,6 +21,8 @@ import { formatINR } from "./creator-badges"
 import { buildStorefrontProductBaseUrl } from "@/lib/validations/creator"
 import { CreateReferralLinkDialog } from "./create-referral-link-dialog"
 import { EditReferralLinkDialog } from "./edit-referral-link-dialog"
+import { CouponStatusBadge } from "./audience-coupon-selector"
+import { formatCouponDiscountLabel, getCouponLifecycleStatus } from "@/lib/creator/coupon"
 
 interface ReferralLinksPanelProps {
   creatorId?: string
@@ -137,13 +139,13 @@ export function ReferralLinksPanel({ creatorId, initialData }: ReferralLinksPane
               <Table>
                 <TableHeader className="bg-slate-50">
                   <TableRow>
-                    {!creatorId && <TableHead className="text-xs font-semibold">Creator</TableHead>}
-                    <TableHead className="text-xs font-semibold">Assignment</TableHead>
-                    <TableHead className="text-xs font-semibold">Code & URL</TableHead>
+                    <TableHead className="text-xs font-semibold">
+                      {creatorId ? "Product" : "Creator & Product"}
+                    </TableHead>
+                    <TableHead className="text-xs font-semibold">Referral Link</TableHead>
+                    <TableHead className="text-xs font-semibold">Audience Coupon</TableHead>
                     <TableHead className="text-xs font-semibold">Commission</TableHead>
-                    <TableHead className="text-xs font-semibold">Window</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Clicks</TableHead>
-                    <TableHead className="text-xs font-semibold text-right">Orders</TableHead>
+                    <TableHead className="text-xs font-semibold text-right">Clicks / Orders</TableHead>
                     <TableHead className="text-xs font-semibold">Status</TableHead>
                     <TableHead className="text-xs font-semibold text-right">Actions</TableHead>
                   </TableRow>
@@ -152,62 +154,80 @@ export function ReferralLinksPanel({ creatorId, initialData }: ReferralLinksPane
                   {links.map((l: any) => {
                     const fullUrl = buildReferralUrl(l)
                     const assign = l.creator_product_assignments
+                    const couponStatus = l.audience_coupon
+                      ? l.audience_coupon.status || getCouponLifecycleStatus(l.audience_coupon)
+                      : null
                     return (
                       <TableRow
                         key={l.id}
                         onClick={() => router.push(`/creators/referral-links/${l.id}`)}
                         className="text-xs hover:bg-muted/30 cursor-pointer"
                       >
-                        {!creatorId && (
-                          <TableCell className="font-semibold">
-                            {assign?.creators?.full_name || "—"}
-                          </TableCell>
-                        )}
                         <TableCell>
-                          <div className="max-w-[180px] min-w-0">
+                          <div className="max-w-[200px] min-w-0">
+                            {!creatorId && (
+                              <div className="font-semibold text-foreground truncate">
+                                {assign?.creators?.full_name || "—"}
+                              </div>
+                            )}
                             <div
-                              className="font-medium text-foreground truncate"
+                              className="text-xs text-muted-foreground truncate"
                               title={assign?.product?.name || ""}
                             >
                               {assign?.product?.name || "—"}
                             </div>
-                            <div className="text-[11px] font-mono text-muted-foreground truncate">
-                              {assign?.product_variants?.sku || "—"}
-                            </div>
                           </div>
                         </TableCell>
                         <TableCell>
-                          <span
-                            // href={`/creators/referral-links/${l.id}`}
-                            className="flex items-center gap-1.5 font-mono flex-col-revese font-bold text-foreground hover:text-blue-600 hover:underline"
-                          >
-                            <Link2 className="w-3.5 h-3.5 text-muted-foreground" />
-                            {l.referral_code}
-                          </span>
-                          <a
-                            href={fullUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={fullUrl}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline max-w-[230px] mt-0.5"
-                          >
-                            <span className="truncate">{fullUrl}</span>
-                            <ExternalLink className="w-3 h-3 shrink-0" />
-                          </a>
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-foreground">
+                              <Link2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                              {l.referral_code}
+                            </span>
+                            <a
+                              href={fullUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={fullUrl}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline shrink-0"
+                            >
+                              <span>Open</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className="text-[11px] font-semibold">
+                          {l.audience_coupon ? (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono font-semibold text-foreground">
+                                {l.audience_coupon.code}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {l.audience_coupon.discount_label ||
+                                  formatCouponDiscountLabel(l.audience_coupon)}
+                              </span>
+                              {couponStatus && couponStatus !== "active" && (
+                                <CouponStatusBadge status={couponStatus} />
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">None</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <span className="font-semibold text-foreground">
                             {l.commission_type === "percentage"
                               ? `${l.commission_value}%`
-                              : `${formatINR(l.commission_value)} fixed`}
-                          </Badge>
+                              : formatINR(l.commission_value)}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground ml-1">
+                            · {l.attribution_days || 30}d
+                          </span>
                         </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {l.attribution_days || 30} days
+                        <TableCell className="text-right font-medium tabular-nums whitespace-nowrap">
+                          {l.clicksCount || 0} / {l.ordersCount || 0}
                         </TableCell>
-                        <TableCell className="text-right font-medium">{l.clicksCount || 0}</TableCell>
-                        <TableCell className="text-right font-medium">{l.ordersCount || 0}</TableCell>
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-2">
                             <Switch

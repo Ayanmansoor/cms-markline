@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth/require-admin'
 import { updateReferralLinkSchema } from '@/lib/validations/creator'
 import { buildEncryptedReferralUrl } from '@/lib/creator/referral-token'
+import { validateAssignableAudienceCoupon } from '@/lib/creator/coupon'
 
 export async function PATCH(
   request: Request,
@@ -27,7 +28,7 @@ export async function PATCH(
 
     const { data: currentLink, error: currentErr } = await supabase
       .from('creator_referral_links')
-      .select('id, referral_code, assignment_id')
+      .select('id, referral_code, assignment_id, audience_coupon_id')
       .eq('id', id)
       .single()
 
@@ -35,7 +36,9 @@ export async function PATCH(
       return NextResponse.json({ error: 'Referral link not found' }, { status: 404 })
     }
 
-    const targetAssignmentId = payload.assignment_id || currentLink.assignment_id
+    const assignmentChanged =
+      payload.assignment_id !== undefined && payload.assignment_id !== currentLink.assignment_id
+    const targetAssignmentId = assignmentChanged ? payload.assignment_id : null
     let productId: string | number | null = null
     let creatorId: string | null = null
     let productSlug: string | null = null
@@ -75,9 +78,22 @@ export async function PATCH(
     const updateData: Record<string, any> = {
       updated_at: new Date().toISOString(),
     }
-    if (payload.assignment_id !== undefined) updateData.assignment_id = payload.assignment_id
+    if (payload.assignment_id !== undefined && assignmentChanged) {
+      updateData.assignment_id = payload.assignment_id
+    }
     if (payload.is_active !== undefined) updateData.is_active = payload.is_active
-    if (targetAssignmentId && productId !== null && creatorId) {
+    if (payload.audience_coupon_id !== undefined) {
+      if (payload.audience_coupon_id === null) {
+        updateData.audience_coupon_id = null
+      } else if (payload.audience_coupon_id !== currentLink.audience_coupon_id) {
+        const check = await validateAssignableAudienceCoupon(supabase, payload.audience_coupon_id)
+        if (!check.valid) {
+          return NextResponse.json({ error: check.error }, { status: 400 })
+        }
+        updateData.audience_coupon_id = check.coupon.coupon_id
+      }
+    }
+    if (assignmentChanged && targetAssignmentId && productId !== null && creatorId) {
       updateData.destination_url = buildEncryptedReferralUrl(productSlug, {
         rc: currentLink.referral_code,
         ass: targetAssignmentId,

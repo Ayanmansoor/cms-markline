@@ -25,6 +25,7 @@ import {
   buildStorefrontProductBaseUrl,
   isValidMarklineDestinationUrl,
 } from "@/lib/validations/creator"
+import { AudienceCouponSelector } from "./audience-coupon-selector"
 
 const editReferralLinkFormSchema = z
   .object({
@@ -41,6 +42,7 @@ const editReferralLinkFormSchema = z
     commission_value: z.number().min(0, "Commission cannot be negative"),
     attribution_days: z.number().int().min(1, "Minimum 1 day").max(365, "Maximum 365 days"),
     is_active: z.boolean(),
+    audience_coupon_id: z.string().uuid().optional().nullable(),
   })
   .refine(
     (data) => !(data.commission_type === "percentage" && data.commission_value > 100),
@@ -82,6 +84,7 @@ export function EditReferralLinkDialog({
       commission_value: 10,
       attribution_days: 30,
       is_active: true,
+      audience_coupon_id: null,
     },
   })
 
@@ -94,6 +97,7 @@ export function EditReferralLinkDialog({
         commission_value: Number(link.commission_value ?? 0),
         attribution_days: Number(link.attribution_days ?? 30),
         is_active: link.is_active !== false,
+        audience_coupon_id: link.audience_coupon_id || null,
       })
     }
   }, [link, reset])
@@ -101,6 +105,7 @@ export function EditReferralLinkDialog({
   const selectedAssignmentId = watch("assignment_id")
   const commissionType = watch("commission_type")
   const isActive = watch("is_active")
+  const audienceCouponId = watch("audience_coupon_id")
 
   const { data: assignmentsFilterRes } = useQuery({
     queryKey: ["creator-assignments-filter", creatorId, link?.id],
@@ -137,6 +142,7 @@ export function EditReferralLinkDialog({
         commission_value: values.commission_value,
         attribution_days: values.attribution_days,
         is_active: values.is_active,
+        audience_coupon_id: values.audience_coupon_id || null,
       }),
     onSuccess: () => {
       toast.success("Referral link updated")
@@ -256,6 +262,12 @@ export function EditReferralLinkDialog({
               <Switch checked={isActive} onCheckedChange={(v) => setValue("is_active", v)} />
             </div>
           </div>
+
+          <AudienceCouponSelector
+            value={audienceCouponId}
+            onChange={(id) => setValue("audience_coupon_id", id, { shouldValidate: true })}
+            initialCoupon={link?.audience_coupon}
+          />
 
           <DialogFooter className="pt-2">
             <Button
