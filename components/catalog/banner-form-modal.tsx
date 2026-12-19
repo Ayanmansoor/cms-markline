@@ -1,4 +1,5 @@
 import React from "react"
+import { IMAGE_ACCEPT, IMAGE_HINT } from "@/lib/uploadRules"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -156,10 +157,11 @@ export function BannerFormModal({
               <div className="space-y-2">
                 <Input
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_ACCEPT}
                   onChange={handleBannerImageFileChange}
                   className="h-10 text-xs font-medium text-slate-900 bg-slate-50 border-slate-200 rounded-lg file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800 transition-all cursor-pointer"
                 />
+                <p className="text-xs text-slate-500">{IMAGE_HINT}</p>
                 {bannerIsUploading && (
                   <div className="text-xs font-medium text-slate-900 animate-pulse flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5" /> Uploading image file to server...

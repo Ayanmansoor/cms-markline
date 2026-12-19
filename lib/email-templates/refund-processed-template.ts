@@ -1,3 +1,5 @@
+import { escapeHtml } from '@/lib/email-templates/escape'
+
 export interface RefundProcessedEmailData {
   orderId: string
   displayId: string
@@ -8,9 +10,13 @@ export interface RefundProcessedEmailData {
 }
 
 export function generateRefundProcessedEmailHtml(data: RefundProcessedEmailData): string {
-  const formattedAmount = typeof data.refundAmount === 'number'
-    ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(data.refundAmount)
-    : data.refundAmount
+  const amount = Number(data.refundAmount)
+  const formattedAmount = escapeHtml(data.refundAmount !== '' && Number.isFinite(amount)
+    ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount)
+    : data.refundAmount)
+  const customerName = escapeHtml(data.customerName || 'Valued Customer')
+  const displayId = escapeHtml(data.displayId)
+  const refundId = escapeHtml(data.razorpayRefundId)
 
   return `
 <!DOCTYPE html>
@@ -138,9 +144,9 @@ export function generateRefundProcessedEmailHtml(data: RefundProcessedEmailData)
     </div>
     
     <div class="content">
-      <div class="greeting">Hello ${data.customerName || 'Valued Customer'},</div>
+      <div class="greeting">Hello ${customerName},</div>
       <div class="message">
-        Great news! Your payment refund for order <strong>${data.displayId}</strong> has been successfully processed by Razorpay.
+        Great news! Your payment refund for order <strong>${displayId}</strong> has been successfully processed by Razorpay.
       </div>
 
       <div class="amount-card">
@@ -151,12 +157,12 @@ export function generateRefundProcessedEmailHtml(data: RefundProcessedEmailData)
       <table class="details-table">
         <tr>
           <td class="label">Order Number</td>
-          <td class="value">${data.displayId}</td>
+          <td class="value">${displayId}</td>
         </tr>
         ${data.razorpayRefundId ? `
         <tr>
           <td class="label">Razorpay Refund ID</td>
-          <td class="value" style="font-family: monospace;">${data.razorpayRefundId}</td>
+          <td class="value" style="font-family: monospace;">${refundId}</td>
         </tr>
         ` : ''}
         <tr>

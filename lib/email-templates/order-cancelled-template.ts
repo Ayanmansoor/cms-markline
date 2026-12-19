@@ -1,3 +1,5 @@
+import { escapeHtml } from '@/lib/email-templates/escape'
+
 export interface OrderCancelledEmailData {
   orderId: string
   displayId: string
@@ -9,9 +11,14 @@ export interface OrderCancelledEmailData {
 }
 
 export function generateOrderCancelledEmailHtml(data: OrderCancelledEmailData): string {
-  const formattedTotal = typeof data.grandTotal === 'number'
-    ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(data.grandTotal)
-    : data.grandTotal
+  const amount = Number(data.grandTotal)
+  const formattedTotal = escapeHtml(data.grandTotal !== '' && Number.isFinite(amount)
+    ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(amount)
+    : data.grandTotal)
+  const customerName = escapeHtml(data.customerName || 'Valued Customer')
+  const displayId = escapeHtml(data.displayId)
+  const cancelReason = escapeHtml(data.cancelReason || 'Cancelled by customer / admin request')
+  const paymentMethod = escapeHtml(data.paymentMethod || 'Online Payment')
 
   return `
 <!DOCTYPE html>
@@ -134,23 +141,23 @@ export function generateOrderCancelledEmailHtml(data: OrderCancelledEmailData): 
     </div>
     
     <div class="content">
-      <div class="greeting">Hello ${data.customerName || 'Valued Customer'},</div>
+      <div class="greeting">Hello ${customerName},</div>
       <div class="message">
-        We are writing to confirm that your order <strong>${data.displayId}</strong> has been successfully cancelled as per your request / administration guidelines.
+        We are writing to confirm that your order <strong>${displayId}</strong> has been successfully cancelled as per your request / administration guidelines.
       </div>
 
       <div class="badge-card">
-        <p><strong>Cancellation Reason:</strong> ${data.cancelReason || 'Cancelled by customer / admin request'}</p>
+        <p><strong>Cancellation Reason:</strong> ${cancelReason}</p>
       </div>
 
       <table class="details-table">
         <tr>
           <td class="label">Order Number</td>
-          <td class="value">${data.displayId}</td>
+          <td class="value">${displayId}</td>
         </tr>
         <tr>
           <td class="label">Payment Method</td>
-          <td class="value">${data.paymentMethod || 'Online Payment'}</td>
+          <td class="value">${paymentMethod}</td>
         </tr>
         <tr>
           <td class="label">Order Total Amount</td>
@@ -166,7 +173,7 @@ export function generateOrderCancelledEmailHtml(data: OrderCancelledEmailData): 
         ${data.isOnlinePayment ? `
           <strong>Refund Status:</strong> Payment refund has been initiated. You will receive a separate confirmation once the refund transaction is completed by our payment gateway.
         ` : `
-          <strong>Cash on Delivery Order:</strong> Since this was a Cash on Delivery order, no payment was collected and no refund is required.
+          <strong>No Refund Required:</strong> No payment was collected for this order, so no refund is required.
         `}
       </div>
     </div>

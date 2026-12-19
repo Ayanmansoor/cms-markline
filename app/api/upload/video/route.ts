@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import crypto from 'crypto'
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const formData = await request.formData()
     const file = formData.get('file') as File | null

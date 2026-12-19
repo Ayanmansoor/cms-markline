@@ -44,16 +44,6 @@ export const shipmentService = {
   syncTracking: async (id: string | number) => {
     const res = await apiClient.post(`/api/shipments/${id}/track`)
     return res.data
-  },
-
-  getWarehouses: async () => {
-    const res = await apiClient.get('/api/shipments/warehouses')
-    return res.data
-  },
-
-  getUnshippedOrders: async () => {
-    const res = await apiClient.get('/api/shipments/unshipped-orders')
-    return res.data
   }
 }
 

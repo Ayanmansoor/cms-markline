@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
+import { normalizeWarehousePhone, warehouseProblems } from '@/lib/warehouseValidation'
 
 async function getSupabaseClient() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -20,6 +22,9 @@ async function getSupabaseClient() {
 }
 
 export async function GET() {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await getSupabaseClient()
     const { data: warehouses, error } = await supabase
@@ -38,6 +43,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await getSupabaseClient()
     const body = await request.json()
@@ -61,29 +69,12 @@ export async function POST(request: Request) {
       isActive
     } = body
 
-    if (!name?.trim()) {
-      return NextResponse.json({ error: 'Warehouse name is required' }, { status: 400 })
+    const problems = warehouseProblems({ name, contactPerson, phone, email, addressLine1, city, state, pincode })
+    if (problems.length > 0) {
+      return NextResponse.json({ error: problems[0].message, field: problems[0].field }, { status: 400 })
     }
-    if (!contactPerson?.trim()) {
-      return NextResponse.json({ error: 'Contact person is required' }, { status: 400 })
-    }
-    if (!phone?.trim()) {
-      return NextResponse.json({ error: 'Phone number is required' }, { status: 400 })
-    }
-    if (!addressLine1?.trim()) {
-      return NextResponse.json({ error: 'Address line 1 is required' }, { status: 400 })
-    }
-    if (!city?.trim()) {
-      return NextResponse.json({ error: 'City is required' }, { status: 400 })
-    }
-    if (!state?.trim()) {
-      return NextResponse.json({ error: 'State is required' }, { status: 400 })
-    }
-    if (!country?.trim()) {
+    if (typeof country !== 'string' || !country.trim()) {
       return NextResponse.json({ error: 'Country is required' }, { status: 400 })
-    }
-    if (!pincode?.trim()) {
-      return NextResponse.json({ error: 'Pincode is required' }, { status: 400 })
     }
 
     // If setting as default, unset other defaults
@@ -97,17 +88,17 @@ export async function POST(request: Request) {
     const { data, error } = await supabase
       .from('warehouses')
       .insert({
-        name: name.trim(),
-        contact_person: contactPerson.trim(),
-        phone: phone.trim(),
-        email: email?.trim() || null,
-        address_line_1: addressLine1.trim(),
+        name: String(name).trim(),
+        contact_person: String(contactPerson).trim(),
+        phone: normalizeWarehousePhone(phone),
+        email: String(email).trim(),
+        address_line_1: String(addressLine1).trim(),
         address_line_2: addressLine2?.trim() || null,
         landmark: landmark?.trim() || null,
-        city: city.trim(),
-        state: state.trim(),
+        city: String(city).trim(),
+        state: String(state).trim(),
         country: country.trim(),
-        pincode: pincode.trim(),
+        pincode: String(pincode).trim(),
         latitude: latitude ? Number(latitude) : null,
         longitude: longitude ? Number(longitude) : null,
         gst_number: gstNumber?.trim() || null,

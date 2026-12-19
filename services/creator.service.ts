@@ -1,4 +1,5 @@
 import apiClient from '@/lib/api/client'
+import type { PayoutDetailsView } from '@/lib/creator/payout-details'
 
 export const creatorService = {
   getOverview: async (params?: { range?: string; from?: string; to?: string }) => {
@@ -30,6 +31,27 @@ export const creatorService = {
 
   updateCreator: async (id: string, payload: any) => {
     const res = await apiClient.put(`/api/creators/${id}`, payload)
+    return res.data
+  },
+
+  /** Account number and PAN come back masked unless `reveal` is set. */
+  getPayoutDetails: async (id: string, reveal = false): Promise<{ details: PayoutDetailsView | null }> => {
+    const res = await apiClient.get(`/api/creators/${id}/payout-details`, {
+      params: reveal ? { reveal: 1 } : undefined,
+    })
+    return res.data
+  },
+
+  savePayoutDetails: async (
+    id: string,
+    payload: Record<string, unknown>
+  ): Promise<{ success: true; details: PayoutDetailsView }> => {
+    const res = await apiClient.put(`/api/creators/${id}/payout-details`, payload)
+    return res.data
+  },
+
+  deletePayoutDetails: async (id: string) => {
+    const res = await apiClient.delete(`/api/creators/${id}/payout-details`)
     return res.data
   },
 

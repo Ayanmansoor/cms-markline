@@ -4,9 +4,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { ExternalLink, RefreshCw } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 import { EmptyState } from "@/components/shared/empty-state"
 import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton"
+import { displayShipmentStatus } from "@/lib/orderRules"
 
 interface ShipmentTableProps {
   shipments: any[]
@@ -15,7 +16,25 @@ interface ShipmentTableProps {
   limit: number
   onPageChange: (page: number) => void
   isLoading: boolean
-  onSyncTracking: (id: string | number) => void
+}
+
+// Badge look for each real shipment_status value (looked up in any letter case).
+function statusBadgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
+  switch (status.trim().toLowerCase()) {
+    case "delivered":
+      return "default"
+    case "cancelled":
+    case "failed":
+    case "rto":
+    case "lost":
+    case "damaged":
+      return "destructive"
+    case "pending":
+    case "ready to ship":
+      return "outline"
+    default:
+      return "secondary"
+  }
 }
 
 export function ShipmentTable({
@@ -25,7 +44,6 @@ export function ShipmentTable({
   limit,
   onPageChange,
   isLoading,
-  onSyncTracking,
 }: ShipmentTableProps) {
   if (isLoading) {
     return <TableLoadingSkeleton rows={6} columns={6} />
@@ -59,46 +77,59 @@ export function ShipmentTable({
             </TableHeader>
             <TableBody className="h-full relative">
               {shipments.map((shipment) => {
-                const status = shipment.status || "MANIFESTED"
-                let badgeVariant: "default" | "secondary" | "destructive" | "outline" = "secondary"
-                if (status === "DELIVERED") badgeVariant = "default"
-                if (status === "CANCELLED" || status === "RTO") badgeVariant = "destructive"
+                const isReverse = shipment.shipmentType === "Reverse"
+                // A return moves by its pickup status; the server keeps the shipment status in step with it.
+                const status: string = displayShipmentStatus({
+                  shipment_type: shipment.shipmentType,
+                  shipment_status: shipment.shipmentStatus,
+                  pickup_status: shipment.pickupStatus,
+                })
+                const badgeVariant = statusBadgeVariant(status)
+                const customerPlace = shipment.destinationCity
+                  ? `${shipment.destinationCity}${shipment.destinationPincode ? `, ${shipment.destinationPincode}` : ""}`
+                  : "N/A"
+                const warehousePlace = [shipment.warehouseName, shipment.warehouseCity, shipment.warehousePincode].filter(Boolean).join(", ") || "Warehouse"
 
                 return (
                   <TableRow key={shipment.id} className="hover:bg-muted/30 text-xs">
                     <TableCell className="font-medium py-3">
                       <div>
-                        <p className="font-semibold text-foreground">{shipment.awb_number || "Pending AWB"}</p>
-                        <p className="text-[11px] text-muted-foreground">Type: {shipment.type || "FORWARD"}</p>
+                        <p className="font-semibold text-foreground">{shipment.awbCode || "Pending AWB"}</p>
+                        <p className="text-[11px] text-muted-foreground">Type: {shipment.shipmentType || "Forward"}</p>
                       </div>
                     </TableCell>
                     <TableCell>
-                      <Link href={`/orders/${shipment.order_id}`} className="hover:underline font-medium">
-                        #{shipment.order_id}
+                      <Link href={`/orders/${shipment.orderId}`} className="hover:underline font-medium">
+                        {shipment.displayOrderId || `#${shipment.orderId}`}
                       </Link>
                     </TableCell>
-                    <TableCell>{shipment.courier_name || "Shiprocket"}</TableCell>
+                    <TableCell>{shipment.courierName || "Shiprocket"}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {shipment.destination_city ? `${shipment.destination_city}, ${shipment.destination_pincode}` : "N/A"}
+                      {isReverse ? (
+                        <div>
+                          <p>Pickup from: {customerPlace}</p>
+                          <p>Deliver to: {warehousePlace}</p>
+                        </div>
+                      ) : (
+                        customerPlace
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant={badgeVariant} className="text-[10px]">
-                        {status.replace(/_/g, " ")}
+                        {status}
                       </Badge>
+                      {isReverse && (
+                        <p className="text-[10px] text-muted-foreground mt-0.5">Pickup: {shipment.pickupStatus || "Pending"}</p>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7"
-                          onClick={() => onSyncTracking(shipment.id)}
-                          title="Sync tracking status"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 text-muted-foreground" />
-                        </Button>
-                        {shipment.tracking_url && (
-                          <a href={shipment.tracking_url} target="_blank" rel="noreferrer">
+                        {/* Automatic tracking comes later with the Shiprocket webhook. */}
+                        <Link href={`/shipments/${shipment.id}`}>
+                          <Button variant="ghost" size="sm" className="h-7 text-xs">View</Button>
+                        </Link>
+                        {shipment.trackingUrl && (
+                          <a href={shipment.trackingUrl} target="_blank" rel="noreferrer">
                             <Button variant="ghost" size="icon" className="h-7 w-7">
                               <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
                             </Button>

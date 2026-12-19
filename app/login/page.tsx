@@ -1,6 +1,12 @@
+import { redirect } from "next/navigation"
 import { LoginForm } from "@/components/login-form"
+import { requireAdmin } from "@/lib/auth/require-admin"
 
-export default function Page() {
+export default async function Page() {
+  // Uses the full database check: an old or revoked session must still reach this form.
+  const auth = await requireAdmin()
+  if (auth.authorized) redirect("/")
+
   return (
     <div className="relative flex min-h-svh w-full items-center justify-center p-6 md:p-10 overflow-hidden bg-slate-950">
       {/* Premium E-commerce Background Image with subtle blur & opacity */}

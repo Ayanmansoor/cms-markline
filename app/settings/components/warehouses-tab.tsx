@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PlusIcon, Pencil, Trash2, Warehouse, MapPin, Phone } from "lucide-react"
 import { toast } from "sonner"
+import { normalizeWarehousePhone, warehouseProblems } from "@/lib/warehouseValidation"
 
 interface WarehouseRecord {
   id: number
@@ -231,44 +232,31 @@ export function WarehousesTab() {
 
   const handleSave = () => {
     const v = getValues()
-    if (!v.name.trim()) {
-      toast.error("Warehouse name is required!")
-      return
-    }
-    if (!v.contactPerson.trim()) {
-      toast.error("Contact person is required!")
-      return
-    }
-    if (!v.phone.trim()) {
-      toast.error("Phone number is required!")
-      return
-    }
-    if (!v.addressLine1.trim()) {
-      toast.error("Address is required!")
-      return
-    }
-    if (!v.city.trim()) {
-      toast.error("City is required!")
-      return
-    }
-    if (!v.state.trim()) {
-      toast.error("State is required!")
+    // Same checks as the server (lib/warehouseValidation.ts); Shiprocket refuses a bad pickup address.
+    const problems = warehouseProblems({
+      name: v.name,
+      contactPerson: v.contactPerson,
+      phone: v.phone,
+      email: v.email,
+      addressLine1: v.addressLine1,
+      city: v.city,
+      state: v.state,
+      pincode: v.pincode,
+    })
+    if (problems.length > 0) {
+      toast.error(problems[0].message)
       return
     }
     if (!v.country.trim()) {
       toast.error("Country is required!")
       return
     }
-    if (!v.pincode.trim()) {
-      toast.error("Pincode is required!")
-      return
-    }
 
     const payload = {
       name: v.name.trim(),
       contactPerson: v.contactPerson.trim(),
-      phone: v.phone.trim(),
-      email: v.email.trim() || null,
+      phone: normalizeWarehousePhone(v.phone) || v.phone.trim(),
+      email: v.email.trim(),
       addressLine1: v.addressLine1.trim(),
       addressLine2: v.addressLine2.trim() || null,
       landmark: v.landmark.trim() || null,
@@ -477,7 +465,7 @@ export function WarehousesTab() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold text-slate-700">Email</Label>
+                  <Label className="text-xs font-bold text-slate-700">Email *</Label>
                   <Input
                     placeholder="e.g. warehouse@example.com"
                     {...register("email")}

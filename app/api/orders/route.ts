@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 import { parseImageUrl, formatToCdnImageUrl } from '@/lib/utils'
@@ -8,6 +9,9 @@ const formatImageUrl = (raw: any): string => {
 }
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { searchParams } = new URL(request.url)
     const page = searchParams.get('page') ? parseInt(searchParams.get('page')!) : 1

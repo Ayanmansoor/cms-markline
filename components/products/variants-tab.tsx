@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { PlusIcon, Trash2, ChevronDownIcon, UploadCloud, FolderIcon, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_HINT } from "@/lib/uploadRules"
 import { formatToCdnImageUrl } from "@/lib/utils"
 
 export interface VariantImage {
@@ -231,6 +232,11 @@ export function VariantsTab({
   // Handle local preview selection with deferred uploading
   const handleFileChange = (variantId: number, file: File | null) => {
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(`${file.name}: ${check.reason}`)
+      return
+    }
 
     // 1. Automatic folder selection based on filename matching
     const filenameLower = file.name.toLowerCase()
@@ -525,10 +531,11 @@ export function VariantsTab({
                         {((variant.images && variant.images.length > 0) ? variant.images : (variant.imageUrls || [])).length === 0 && (
                           <p className="text-[8px] text-slate-400 font-medium mt-0.5">Drag & drop or click</p>
                         )}
+                        <p className="text-[8px] text-slate-400 font-medium mt-0.5">{IMAGE_HINT}</p>
                       </div>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         multiple
                         className="hidden"
                         onChange={(e) => {
@@ -538,6 +545,7 @@ export function VariantsTab({
                               handleFileChange(variant.id, file)
                             })
                           }
+                          e.target.value = ""
                         }}
                       />
                     </label>

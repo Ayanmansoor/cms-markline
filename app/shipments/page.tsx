@@ -7,7 +7,6 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { ShipmentHeader } from "./components/shipment-header"
 import { ShipmentFilters } from "./components/shipment-filters"
 import { ShipmentTable } from "./components/shipment-table"
-import { ShipmentCreateDialog } from "./components/shipment-create-dialog"
 import { useShipments } from "./hooks/use-shipments"
 
 function ShipmentsPageContent() {
@@ -21,16 +20,10 @@ function ShipmentsPageContent() {
     setStatusFilter,
     typeFilter,
     setTypeFilter,
-    isCreateModalOpen,
-    setIsCreateModalOpen,
     shipmentsData,
     isLoading,
     isFetching,
     refetch,
-    warehouses,
-    unshippedOrders,
-    createMutation,
-    syncTrackingMutation,
   } = useShipments()
 
   const shipments = shipmentsData?.shipments || []
@@ -45,7 +38,6 @@ function ShipmentsPageContent() {
           {/* Header */}
           <ShipmentHeader
             onRefresh={refetch}
-            onCreateOpen={() => setIsCreateModalOpen(true)}
             isFetching={isFetching}
           />
 
@@ -67,17 +59,6 @@ function ShipmentsPageContent() {
             limit={limit}
             onPageChange={setCurrentPage}
             isLoading={isLoading}
-            onSyncTracking={(id) => syncTrackingMutation.mutate(id)}
-          />
-
-          {/* Create Dialog */}
-          <ShipmentCreateDialog
-            isOpen={isCreateModalOpen}
-            onClose={() => setIsCreateModalOpen(false)}
-            onSuccess={(vals) => createMutation.mutate(vals)}
-            warehouses={warehouses}
-            unshippedOrders={unshippedOrders}
-            isPending={createMutation.isPending}
           />
         </div>
       </SidebarInset>

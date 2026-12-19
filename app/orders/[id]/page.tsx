@@ -18,7 +18,7 @@ import {
   Loader2, RefreshCw, Lock, Sparkles, ChevronRight
 } from "lucide-react"
 import Link from "next/link"
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useRef } from "react"
 import { useParams } from "next/navigation"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { isCodOrder, isCancelledStatus, displayShipmentStatus } from "@/lib/orderRules"
 
 // ─── Status config ─────────────────────────────────────────────────────────
 const paymentStatusConfig: Record<string, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
@@ -53,15 +54,25 @@ const fulfillmentStatusConfig: Record<string, { label: string; dot: string }> = 
 const shipmentStatusColor: Record<string, string> = {
   "Pending Creation": "bg-slate-100 text-slate-600 border-slate-200",
   "Pending": "bg-amber-100 text-amber-700 border-amber-200",
+  "Ready To Ship": "bg-teal-100 text-teal-700 border-teal-200",
   "AWB Generated": "bg-blue-100 text-blue-700 border-blue-200",
   "Pickup Scheduled": "bg-violet-100 text-violet-700 border-violet-200",
   "Picked Up": "bg-indigo-100 text-indigo-700 border-indigo-200",
   "In Transit": "bg-cyan-100 text-cyan-700 border-cyan-200",
+  "Reached Destination Hub": "bg-blue-100 text-blue-700 border-blue-200",
   "Out For Delivery": "bg-sky-100 text-sky-700 border-sky-200",
   "Delivered": "bg-emerald-100 text-emerald-700 border-emerald-200",
   "Cancelled": "bg-red-100 text-red-700 border-red-200",
+  "Returned To Warehouse": "bg-orange-100 text-orange-700 border-orange-200",
+  "RTO": "bg-orange-100 text-orange-700 border-orange-200",
   "Lost": "bg-rose-100 text-rose-700 border-rose-200",
-  "NDR": "bg-orange-100 text-orange-700 border-orange-200",
+  "Damaged": "bg-rose-100 text-rose-700 border-rose-200",
+}
+
+// Case-insensitive colour lookup for a shipment status.
+const shipmentStatusColorFor = (status: string): string => {
+  const key = Object.keys(shipmentStatusColor).find((k) => k.toLowerCase() === String(status || '').trim().toLowerCase())
+  return (key && shipmentStatusColor[key]) || "bg-slate-100 text-slate-700 border-slate-200"
 }
 
 // ─── Timeline step component ────────────────────────────────────────────────
@@ -93,7 +104,9 @@ const ShipmentCard = ({
   onScheduleReturn?: (parentId: number) => void
 }) => {
   const isForward = shipment.shipment_type === 'Forward'
-  const statusCls = shipmentStatusColor[shipment.shipment_status] ?? "bg-slate-100 text-slate-600 border-slate-200"
+  // A return moves by its pickup status; the server keeps shipment_status in step with it.
+  const shownStatus = displayShipmentStatus(shipment)
+  const statusCls = shipmentStatusColorFor(shownStatus)
 
   return (
     <div className={`rounded-xl border p-4 space-y-3 ${isForward ? "bg-white border-blue-100 shadow-xs" : "bg-white border-orange-100 shadow-xs"}`}>
@@ -118,7 +131,7 @@ const ShipmentCard = ({
           </div>
         </div>
         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusCls}`}>
-          {shipment.shipment_status}
+          {shownStatus}
         </span>
       </div>
 
@@ -235,6 +248,7 @@ export default function OrderDetailPage() {
   const [adminNote, setAdminNote] = useState("")
   const [isCancelOpen, setIsCancelOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState("")
+  const [isCodReceivedOpen, setIsCodReceivedOpen] = useState(false)
 
   // Shipment form state
   const [shipWeight, setShipWeight] = useState("0.5")
@@ -294,16 +308,15 @@ export default function OrderDetailPage() {
     enabled: hasRazorpay
   })
 
-  console.log("razorpay", order?.razorpayPaymentId, "orderId", order?.razorpayOrderId, "orders", order)
-
   const forwardShipments = shipments.filter(s => s.shipment_type === 'Forward')
   const reverseShipments = shipments.filter(s => s.shipment_type === 'Reverse')
   const hasForward = forwardShipments.length > 0
   const hasReverse = reverseShipments.length > 0
+  const hasActiveForward = forwardShipments.some(s => !isCancelledStatus(s.shipment_status))
 
   // Check if order is accepted/approved
   const isApproved = order && order.fulfillmentStatus !== "Pending" && order.fulfillmentStatus !== "Cancelled"
-  const isCancelled = order?.fulfillmentStatus === "Cancelled"
+  const isCancelled = isCancelledStatus(order?.fulfillmentStatus)
 
   // ── Payment & Order Mode Validation ──────────────────────────────────────
   const orderMode = (order?.orderMode || "").toUpperCase() || (
@@ -312,19 +325,23 @@ export default function OrderDetailPage() {
   const isOnlineOrder = orderMode === 'ONLINE'
   const rawPaymentStatus = (order?.paymentStatus || 'PENDING').toUpperCase()
 
-  // If razorpay payment or order ID exists, or raw payment status is PAID, effective payment status is PAID
-  const effectivePaymentStatus = (hasRazorpay || rawPaymentStatus === 'PAID') ? 'PAID' : rawPaymentStatus
+  // The website sets payment_status to PAID after Razorpay confirms the payment. A Razorpay id alone
+  // only means a payment was started, so approval relies on payment_status only. COD orders can be
+  // approved while payment is still pending (cash is collected on delivery).
+  const effectivePaymentStatus = rawPaymentStatus
+  const isPaymentIncomplete = isOnlineOrder && rawPaymentStatus !== 'PAID'
 
-  // An online order is incomplete ONLY if:
-  // 1. paymentStatus is explicitly NOT_PAID or FAILED, OR
-  // 2. It has NO payment ID/order ID (hasRazorpay is false) AND paymentStatus is not PAID
-  const isExplicitlyUnpaid = effectivePaymentStatus === 'NOT_PAID' || effectivePaymentStatus === 'FAILED'
-  const isMissingPaymentInfo = !hasRazorpay && effectivePaymentStatus !== 'PAID'
-  const isPaymentIncomplete = isOnlineOrder && (isExplicitlyUnpaid || isMissingPaymentInfo)
+  // COD money is marked received only after delivery, once Shiprocket has remitted the cash.
+  // Creator commission for a COD order needs this, and then waits 7 days from delivery.
+  const canMarkCodReceived = Boolean(order) &&
+    isCodOrder({ order_mode: order?.orderMode, payment_method: order?.paymentMethod }) &&
+    order?.fulfillmentStatus === "Delivered" &&
+    !isCancelled &&
+    rawPaymentStatus !== 'PAID'
 
   // Derive current shipment status
   const currentShipmentStatusStr = forwardShipments[0]?.shipment_status || (hasForward ? "Created" : "Pending Creation")
-  const currentShipmentCls = shipmentStatusColor[currentShipmentStatusStr] ?? "bg-slate-100 text-slate-700 border-slate-200"
+  const currentShipmentCls = shipmentStatusColorFor(currentShipmentStatusStr)
 
   useEffect(() => {
     if (order) {
@@ -351,8 +368,9 @@ export default function OrderDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       })
-      if (!res.ok) throw new Error("Failed to update order")
-      return res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to update order")
+      return data
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["order", orderId] })
@@ -361,12 +379,17 @@ export default function OrderDetailPage() {
       if (variables.fulfillmentStatus === "Confirmed") {
         toast.success("Order approved! Tab 2 (Create Shipment) is now unlocked.")
         setActiveTab("shipment")
+      } else if (variables.paymentStatus === "PAID") {
+        toast.success("COD money marked as received. Payment is now PAID.")
+        setIsCodReceivedOpen(false)
       } else {
         toast.success("Order updated!")
       }
     },
     onError: (err: any) => toast.error(err.message || "Failed to update order")
   })
+
+  const shipmentSubmitting = useRef(false)
 
   // ── Create shipment mutation ──────────────────────────────────────────────
   const createShipmentMutation = useMutation({
@@ -404,10 +427,13 @@ export default function OrderDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["order-shipments", orderId] })
       queryClient.invalidateQueries({ queryKey: ["order", orderId] })
     },
-    onError: (err: any) => toast.error(err.message || "Shipment creation failed")
+    onError: (err: any) => toast.error(err.message || "Shipment creation failed"),
+    onSettled: () => { shipmentSubmitting.current = false }
   })
 
   const handleScheduleShipment = () => {
+    // A ref, because two quick clicks can both fire before the button is disabled by a re-render.
+    if (shipmentSubmitting.current || createShipmentMutation.isPending) return
     if (!shipWeight || parseFloat(shipWeight) <= 0) {
       toast.error("Please enter a valid weight")
       return
@@ -416,6 +442,7 @@ export default function OrderDetailPage() {
       toast.error("Please select a pickup date & time")
       return
     }
+    shipmentSubmitting.current = true
     createShipmentMutation.mutate({
       shipmentType: isReturnMode ? "Reverse" : "Forward",
       weight: shipWeight,
@@ -479,7 +506,8 @@ export default function OrderDetailPage() {
     onError: (err: any) => toast.error(err.message || "Refund initiation failed")
   })
 
-  const handleApproveOrder = () => updateMutation.mutate({ paymentStatus: "PAID", fulfillmentStatus: "Confirmed" })
+  // Approving never changes the payment status.
+  const handleApproveOrder = () => updateMutation.mutate({ fulfillmentStatus: "Confirmed" })
   const handleRejectOrder = () => setIsCancelOpen(true)
   const handleSaveNote = () => updateMutation.mutate({ adminNote })
   const handleCancelOrder = () => {
@@ -631,6 +659,15 @@ export default function OrderDetailPage() {
                       >
                         <XCircle className="h-3.5 w-3.5" /> Cancel Order
                       </Button>
+                      {canMarkCodReceived && (
+                        <Button
+                          onClick={() => setIsCodReceivedOpen(true)}
+                          variant="outline"
+                          className="h-9 px-4 text-xs font-bold text-indigo-700 border-indigo-300 bg-indigo-50 hover:bg-indigo-100 shadow-xs gap-1.5 cursor-pointer"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" /> Mark COD money received
+                        </Button>
+                      )}
                       <Button
                         onClick={() => setActiveTab("shipment")}
                         variant="outline"
@@ -1280,7 +1317,7 @@ export default function OrderDetailPage() {
                             {/* Submit */}
                             <Button
                               onClick={handleScheduleShipment}
-                              disabled={createShipmentMutation.isPending}
+                              disabled={createShipmentMutation.isPending || (!isReturnMode && hasActiveForward)}
                               className={`w-full h-10 text-xs font-bold gap-2 text-white shadow-xs rounded-xl cursor-pointer ${isReturnMode
                                 ? "bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700"
                                 : "bg-slate-900 hover:bg-black"
@@ -1288,7 +1325,7 @@ export default function OrderDetailPage() {
                             >
                               {createShipmentMutation.isPending
                                 ? <><Loader2 className="h-4 w-4 animate-spin" /> {isReturnMode ? "Scheduling Return…" : "Creating Shiprocket Order…"}</>
-                                : <><CalendarCheck2 className="h-4 w-4" /> {isReturnMode ? "Create Return Shipment" : "Create Forward Shipment & Assign AWB"}</>
+                                : <><CalendarCheck2 className="h-4 w-4" /> {isReturnMode ? "Create Return Shipment" : hasActiveForward ? "Forward Shipment Already Created" : "Create Forward Shipment & Assign AWB"}</>
                               }
                             </Button>
 
@@ -1447,7 +1484,7 @@ export default function OrderDetailPage() {
               <XCircle className="h-5 w-5" /> Cancel this order?
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-600 font-medium mt-1.5 leading-relaxed">
-              The shipment has not been handed over to the courier. Cancelling this order will cancel the Shiprocket shipment. The payment will remain <strong>PAID</strong> and a refund will be available to start separately.
+              The shipment has not been handed over to the courier. Cancelling this order will cancel the Shiprocket shipment and return the stock. The payment status does not change; {isOnlineOrder && rawPaymentStatus === 'PAID' ? <>the refund is set to <strong>PENDING</strong> and can be started separately.</> : <>no refund is due because no payment was taken.</>}
             </DialogDescription>
           </DialogHeader>
           <div className="py-3">
@@ -1474,6 +1511,37 @@ export default function OrderDetailPage() {
             >
               {cancelOrderMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               Cancel Order
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Mark COD money received Dialog ───────────────────────────────── */}
+      <Dialog open={isCodReceivedOpen} onOpenChange={setIsCodReceivedOpen}>
+        <DialogContent className="sm:max-w-[440px] bg-white border border-slate-200 text-slate-900 shadow-xl rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-indigo-700 flex items-center gap-2">
+              <CreditCard className="h-5 w-5" /> Mark COD money received?
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 font-medium mt-1.5 leading-relaxed">
+              Confirm only after Shiprocket has remitted the cash for this order ({order ? formatCurrency(order.financials?.total) : ""}) to Markline. The payment status becomes <strong>PAID</strong> and cannot be changed back here. The creator commission for this order can then be approved 7 days after delivery.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setIsCodReceivedOpen(false)}
+              className="text-xs font-bold border-slate-200 text-slate-700 rounded-xl cursor-pointer"
+            >
+              Not yet
+            </Button>
+            <Button
+              onClick={() => updateMutation.mutate({ paymentStatus: "PAID" })}
+              disabled={updateMutation.isPending}
+              className="text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 rounded-xl cursor-pointer"
+            >
+              {updateMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              Yes, money received
             </Button>
           </DialogFooter>
         </DialogContent>

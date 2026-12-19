@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { revalidateTag } from 'next/cache'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
@@ -21,6 +22,9 @@ async function getSupabaseClient() {
 }
 
 export async function POST() {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const email = process.env.SHIPROCKET_API_EMAIL
     const password = process.env.SHIPROCKET_API_PASSWORD

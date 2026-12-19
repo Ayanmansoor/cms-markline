@@ -1,13 +1,29 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
+import { checkImageFile, sanitizeUploadFolder } from '@/lib/uploadRules'
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const formData = await request.formData()
     const file = formData.get('file') as File | null
     const folder = formData.get('folder') as string | null
 
-    if (!file) {
+    if (!file || typeof file === 'string') {
       return NextResponse.json({ error: 'No file uploaded' }, { status: 400 })
+    }
+
+    // Check size and type before reading the bytes
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      return NextResponse.json({ error: check.reason }, { status: check.status })
+    }
+
+    const cleanFolder = sanitizeUploadFolder(folder)
+    if (cleanFolder === null) {
+      return NextResponse.json({ error: 'Invalid folder name' }, { status: 400 })
     }
 
     const bytes = await file.arrayBuffer()
@@ -23,7 +39,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'GitHub storage credentials are not configured' }, { status: 500 })
     }
 
-    const ext = file.name.split('.').pop() || 'png'
+    const ext = check.ext
     // Generate a highly random unique key incorporating Date, random string, and a cryptographic-like string
     const randPart1 = Math.random().toString(36).substring(2, 10)
     const randPart2 = Math.random().toString(36).substring(2, 10)
@@ -31,8 +47,7 @@ export async function POST(request: Request) {
 
     // Normalize target folder path
     let targetPath = uniqueFilename
-    if (folder && folder.trim()) {
-      const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, '')
+    if (cleanFolder) {
       targetPath = `${cleanFolder}/${uniqueFilename}`
     }
 

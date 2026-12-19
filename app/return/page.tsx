@@ -30,20 +30,19 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
-  X,
-  Truck
+  AlertTriangle
 } from "lucide-react"
 import React, { useState, useMemo, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import { PICKUP_STATUSES, RETURN_PICKUP_LABELS, RETURN_WINDOW_DAYS, displayShipmentStatus } from "@/lib/orderRules"
 
 interface CreateReturnFormValues {
   orderId: string
   warehouseId: string
-  courierName: string
-  courierId: string
   weight: string
   length: string
   breadth: string
@@ -54,8 +53,6 @@ interface CreateReturnFormValues {
 const defaultReturnValues: CreateReturnFormValues = {
   orderId: "",
   warehouseId: "",
-  courierName: "",
-  courierId: "",
   weight: "",
   length: "",
   breadth: "",
@@ -63,8 +60,29 @@ const defaultReturnValues: CreateReturnFormValues = {
   remarks: ""
 }
 
+/** An order that a return can be created for now (from /api/returns/eligible-orders). */
+interface EligibleOrder {
+  id: string
+  displayId: string
+  customerName: string
+  city: string | null
+  pincode: string | null
+  grandTotal: number
+  paymentMethod: "COD" | "Online"
+  deliveredAt: string
+  forwardShipmentId: number
+  warehouseId: number | null
+  returnDeadline: string
+  hoursLeft: number
+  daysLeft: number
+}
+
+const timeLeftText = (o: EligibleOrder) =>
+  o.hoursLeft >= 24 ? `${o.daysLeft} days left` : `${o.hoursLeft} h left`
+
 export default function ReturnShipmentsPage() {
   const queryClient = useQueryClient()
+  const router = useRouter()
   const [currentPage, setCurrentPage] = useState(1)
   const [limit] = useState(10)
   const [searchQuery, setSearchQuery] = useState("")
@@ -76,24 +94,18 @@ export default function ReturnShipmentsPage() {
   })
 
   const selectedOrderId = watch("orderId")
-  const selectedCourierName = watch("courierName")
-
-  const [courierSearchQuery, setCourierSearchQuery] = useState("")
-  const [isCourierDropdownOpen, setIsCourierDropdownOpen] = useState(false)
+  const selectedWarehouseId = watch("warehouseId")
 
   useEffect(() => {
-    if (!isCreateModalOpen) {
-      setCourierSearchQuery("")
-      setIsCourierDropdownOpen(false)
-    }
-  }, [isCreateModalOpen])
+    if (!isCreateModalOpen) reset(defaultReturnValues)
+  }, [isCreateModalOpen, reset])
 
-  // Fetch Return Shipments (type=Reverse)
+  // Fetch Return Shipments (type=Reverse), filtered by pickup_status (the progress field of a return)
   const { data: shipmentsData, isLoading, refetch } = useQuery({
     queryKey: ["returnShipments", currentPage, statusFilter, searchQuery],
     queryFn: async () => {
       let url = `/api/shipments?type=Reverse&page=${currentPage}&limit=${limit}`
-      if (statusFilter !== "all") url += `&status=${encodeURIComponent(statusFilter)}`
+      if (statusFilter !== "all") url += `&pickupStatus=${encodeURIComponent(statusFilter)}`
       if (searchQuery.trim()) url += `&q=${encodeURIComponent(searchQuery)}`
 
       const res = await fetch(url)
@@ -107,17 +119,31 @@ export default function ReturnShipmentsPage() {
   const shipmentsList = shipmentsData?.shipments || []
   const totalCount = shipmentsData?.totalCount || 0
 
-  // Fetch active orders (for creation modal drop-down)
-  const { data: ordersData } = useQuery({
-    queryKey: ["ordersForReturnShipments"],
+  // Counts of ALL returns (not only this page)
+  const { data: statsData, refetch: refetchStats } = useQuery({
+    queryKey: ["returnStats"],
     queryFn: async () => {
-      const res = await fetch("/api/orders?limit=100")
-      if (!res.ok) throw new Error("Failed to fetch orders")
+      const res = await fetch("/api/returns/stats")
+      if (!res.ok) throw new Error("Failed to fetch return counts")
       return res.json()
+    },
+    staleTime: 5000
+  })
+  const byPickup: Record<string, number> = statsData?.byPickupStatus || {}
+  const countOf = (...keys: string[]) => keys.reduce((sum, k) => sum + (byPickup[k] || 0), 0)
+
+  // Orders a return can be created for now (delivered, inside the return window, no active return)
+  const { data: eligibleData, isLoading: loadingEligible, error: eligibleError } = useQuery({
+    queryKey: ["returnEligibleOrders"],
+    queryFn: async () => {
+      const res = await fetch("/api/returns/eligible-orders")
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to load orders that can be returned")
+      return data
     },
     enabled: isCreateModalOpen
   })
-  const allOrdersList = ordersData?.orders || []
+  const eligibleOrders: EligibleOrder[] = eligibleData?.orders || []
 
   // Fetch warehouses
   const { data: warehousesData } = useQuery({
@@ -131,105 +157,97 @@ export default function ReturnShipmentsPage() {
   })
   const warehousesList = warehousesData?.warehouses || []
 
-  // Extract selected order and warehouse pincodes
   const selectedOrderObj = useMemo(() => {
-    return allOrdersList.find((o: any) => o.id === selectedOrderId)
-  }, [allOrdersList, selectedOrderId])
+    return eligibleOrders.find((o) => o.id === selectedOrderId)
+  }, [eligibleOrders, selectedOrderId])
 
+  // No warehouse chosen = the server uses the forward shipment's warehouse, else the default one.
   const selectedWarehouseObj = useMemo(() => {
-    return warehousesList.find((w: any) => String(w.id) === String(watch("warehouseId")))
-  }, [warehousesList, watch("warehouseId")])
+    if (selectedWarehouseId) return warehousesList.find((w: any) => String(w.id) === String(selectedWarehouseId))
+    return warehousesList.find((w: any) => w.is_default)
+  }, [warehousesList, selectedWarehouseId])
 
-  const deliveryPincode = selectedOrderObj?.address?.pincode || ""
-  const pickupPincode = selectedWarehouseObj?.pincode || ""
+  const handleSelectOrder = (orderId: string) => {
+    setValue("orderId", orderId)
+    const ord = eligibleOrders.find((o) => o.id === orderId)
+    const forwardWh = ord?.warehouseId ? warehousesList.find((w: any) => String(w.id) === String(ord.warehouseId)) : null
+    setValue("warehouseId", forwardWh ? String(forwardWh.id) : "")
+  }
+
+  // Read-only check: can a courier pick up from the customer and bring it to the warehouse?
+  const customerPincode = selectedOrderObj?.pincode || ""
+  const warehousePincode = selectedWarehouseObj?.pincode ? String(selectedWarehouseObj.pincode) : ""
   const pkgWeight = watch("weight") || "0.5"
-
-  // Query Shiprocket Reverse Pincode Serviceability (is_return=1)
-  const { data: serviceabilityResponse, isLoading: loadingServiceability } = useQuery({
-    queryKey: ["reverseServiceability", pickupPincode, deliveryPincode, pkgWeight],
+  const { data: serviceabilityResponse, isLoading: loadingServiceability, error: serviceabilityError } = useQuery({
+    queryKey: ["reverseServiceability", customerPincode, warehousePincode, pkgWeight],
     queryFn: async () => {
-      if (!pickupPincode || !deliveryPincode) return null
-      const res = await fetch(`/api/shipments/serviceability?pickup_postcode=${encodeURIComponent(pickupPincode)}&delivery_postcode=${encodeURIComponent(deliveryPincode)}&weight=${encodeURIComponent(pkgWeight)}&is_return=1`)
-      if (!res.ok) {
-        const errData = await res.json()
-        throw new Error(errData.error || "Failed to check reverse serviceability")
-      }
-      return res.json()
+      const res = await fetch(`/api/shipments/serviceability?pickup_postcode=${encodeURIComponent(customerPincode)}&delivery_postcode=${encodeURIComponent(warehousePincode)}&weight=${encodeURIComponent(pkgWeight)}&cod=0&is_return=1`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to check reverse serviceability")
+      return data
     },
-    enabled: Boolean(isCreateModalOpen && pickupPincode && deliveryPincode)
+    enabled: Boolean(isCreateModalOpen && customerPincode && warehousePincode),
+    retry: false
   })
-
-  // Extract available courier companies from reverse serviceability response
-  const serviceabilityCouriers = useMemo(() => {
+  const serviceableCount = useMemo(() => {
     const list = serviceabilityResponse?.data?.data?.available_courier_companies || []
-    return list.filter((c: any) => c.blocked === 0)
+    return list.filter((c: any) => c.blocked !== 1).length
   }, [serviceabilityResponse])
 
-  const filteredCouriers = useMemo(() => {
-    if (!courierSearchQuery.trim()) return serviceabilityCouriers
-    const q = courierSearchQuery.toLowerCase()
-    return serviceabilityCouriers.filter((c: any) => {
-      const name = (c.courier_name || c.name || "").toLowerCase()
-      return name.includes(q)
-    })
-  }, [courierSearchQuery, serviceabilityCouriers])
-
-  // Determine orders available for return shipment (only PAID orders)
-  const availableOrders = useMemo(() => {
-    return allOrdersList.filter((ord: any) => {
-      const isPaid = ord.paymentStatus?.toLowerCase() === "paid"
-      const isNotCancelled = ord.fulfillmentStatus !== "Cancelled"
-      return isPaid && isNotCancelled
-    })
-  }, [allOrdersList])
-
-  // Mutation for creating return shipment
+  // Create the return at Shiprocket (pickup = customer, delivery = warehouse) through the order route
   const createMutation = useMutation({
-    mutationFn: async (payload: any) => {
-      const res = await fetch("/api/shipments", {
+    mutationFn: async ({ orderId, body }: { orderId: string; body: Record<string, unknown> }) => {
+      const res = await fetch(`/api/orders/${orderId}/shipments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(body)
       })
-      if (!res.ok) {
-        const errData = await res.json()
-        throw new Error(errData.error || "Failed to create return shipment")
-      }
-      return res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || "Failed to create return shipment")
+      return data
     },
-    onSuccess: () => {
-      toast.success("Return shipment initiated successfully!")
-      setIsCreateModalOpen(false)
-      reset(defaultReturnValues)
-      setCourierSearchQuery("")
-      setIsCourierDropdownOpen(false)
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["returnShipments"] })
+      queryClient.invalidateQueries({ queryKey: ["returnStats"] })
+      queryClient.invalidateQueries({ queryKey: ["returnEligibleOrders"] })
+      setIsCreateModalOpen(false)
+      const createdId = data.shipment?.id
+      if (createdId) {
+        toast.success(`Return #SHP-${createdId} created at Shiprocket. Assign a courier with "Ship Now".`)
+        router.push(`/shipments/${createdId}`)
+      } else if (data.warning) {
+        toast.warning(data.warning)
+      } else {
+        toast.success("Return shipment created at Shiprocket.")
+      }
     },
     onError: (err: any) => {
-      toast.error(err.message)
+      toast.error(err.message || "Failed to create return shipment")
     }
   })
 
   const onSubmitCreateReturn = (data: CreateReturnFormValues) => {
-    if (!data.orderId) {
-      toast.error("Please select an Order")
+    if (createMutation.isPending) return
+    if (!data.orderId || !selectedOrderObj) {
+      toast.error("Please select an order")
       return
     }
-    if (!data.courierName) {
-      toast.error("Please select a Courier Partner")
+    if (!data.weight || parseFloat(data.weight) <= 0) {
+      toast.error("Please enter a valid weight")
       return
     }
     createMutation.mutate({
       orderId: data.orderId,
-      warehouseId: data.warehouseId || null,
-      courierName: data.courierName || null,
-      courierId: data.courierId || null,
-      weight: data.weight || null,
-      length: data.length || null,
-      breadth: data.breadth || null,
-      height: data.height || null,
-      remarks: data.remarks || null,
-      shipmentType: "Reverse"
+      body: {
+        shipmentType: "Reverse",
+        parentShipmentId: selectedOrderObj.forwardShipmentId,
+        ...(data.warehouseId ? { warehouseId: data.warehouseId } : {}),
+        weight: data.weight,
+        length: data.length,
+        breadth: data.breadth,
+        height: data.height,
+        remarks: data.remarks
+      }
     })
   }
 
@@ -252,10 +270,19 @@ export default function ReturnShipmentsPage() {
         return { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' }
       case 'Cancelled':
         return { bg: 'bg-slate-100 text-slate-600 border-slate-200', dot: 'bg-slate-400' }
+      case 'RTO':
+        return { bg: 'bg-orange-50 text-orange-700 border-orange-200', dot: 'bg-orange-500' }
+      case 'Lost':
+        return { bg: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500' }
+      case 'Damaged':
+        return { bg: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200', dot: 'bg-fuchsia-500' }
       default:
         return { bg: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-500' }
     }
   }
+
+  const pickupLabel = (value: string | null | undefined) =>
+    RETURN_PICKUP_LABELS[(value || 'Pending') as keyof typeof RETURN_PICKUP_LABELS] || value || 'Pending'
 
   const handleClearFilters = () => {
     setSearchQuery("")
@@ -292,11 +319,11 @@ export default function ReturnShipmentsPage() {
             </div>
             <div className="flex items-center gap-3">
               <Button
-                onClick={() => refetch()}
+                onClick={() => { refetch(); refetchStats() }}
                 variant="outline"
                 className="bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-700 text-xs font-semibold rounded-md px-3.5 h-9 shadow-2xs cursor-pointer"
               >
-                <RefreshCcw className="mr-2 h-3.5 w-3.5" /> Sync Returns
+                <RefreshCcw className="mr-2 h-3.5 w-3.5" /> Refresh
               </Button>
               <Button
                 onClick={() => setIsCreateModalOpen(true)}
@@ -307,7 +334,7 @@ export default function ReturnShipmentsPage() {
             </div>
           </div>
 
-          {/* Top Level Metric Dashboard */}
+          {/* Top Level Metric Dashboard (all returns) */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
             <Card className="border border-slate-200/80 bg-white shadow-2xs rounded-xl">
               <CardContent className="p-4 flex items-center gap-4">
@@ -316,7 +343,10 @@ export default function ReturnShipmentsPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-slate-400 tracking-wider">Total Returns</p>
-                  <p className="text-xl font-bold text-slate-900">{totalCount}</p>
+                  <p className="text-xl font-bold text-slate-900">{statsData?.total ?? 0}</p>
+                  <p className="text-[10px] font-semibold text-slate-400">
+                    Cancelled {countOf('Cancelled')} · Failed {countOf('Failed')}
+                  </p>
                 </div>
               </CardContent>
             </Card>
@@ -327,9 +357,7 @@ export default function ReturnShipmentsPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-slate-400 tracking-wider">Pickup Scheduled</p>
-                  <p className="text-xl font-bold text-slate-900">
-                    {shipmentsList.filter((s: any) => s.pickupStatus === 'Scheduled' || s.shipmentStatus === 'Pickup Scheduled').length}
-                  </p>
+                  <p className="text-xl font-bold text-slate-900">{countOf('Scheduled', 'Pickup Requested')}</p>
                 </div>
               </CardContent>
             </Card>
@@ -340,9 +368,7 @@ export default function ReturnShipmentsPage() {
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-slate-400 tracking-wider">In Reverse Transit</p>
-                  <p className="text-xl font-bold text-slate-900">
-                    {shipmentsList.filter((s: any) => s.shipmentStatus === 'In Transit').length}
-                  </p>
+                  <p className="text-xl font-bold text-slate-900">{countOf('Picked Up', 'In Transit')}</p>
                 </div>
               </CardContent>
             </Card>
@@ -352,10 +378,8 @@ export default function ReturnShipmentsPage() {
                   <CheckCircle2 className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-[10px] font-bold text-slate-400 tracking-wider">Returned to Hub</p>
-                  <p className="text-xl font-bold text-slate-900">
-                    {shipmentsList.filter((s: any) => s.shipmentStatus === 'Delivered' || s.shipmentStatus === 'Returned To Warehouse').length}
-                  </p>
+                  <p className="text-[10px] font-bold text-slate-400 tracking-wider">Returned to Warehouse</p>
+                  <p className="text-xl font-bold text-slate-900">{countOf('Delivered to Warehouse')}</p>
                 </div>
               </CardContent>
             </Card>
@@ -376,20 +400,18 @@ export default function ReturnShipmentsPage() {
                   />
                 </div>
 
-                {/* Status Filter */}
+                {/* Pickup Status Filter */}
                 <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 px-3 py-1 rounded-lg h-9">
-                  <span className="text-[10px] font-bold text-slate-400">Status:</span>
+                  <span className="text-[10px] font-bold text-slate-400">Pickup:</span>
                   <Select value={statusFilter} onValueChange={(val: any) => { setStatusFilter(val); setCurrentPage(1); }}>
                     <SelectTrigger className="border-0 bg-transparent p-0 h-auto shadow-none font-bold text-slate-900 focus-visible:ring-0 focus-visible:ring-offset-0 focus:ring-0 text-[11px] gap-1">
                       <SelectValue placeholder="All" />
                     </SelectTrigger>
                     <SelectContent className="bg-white border border-slate-200 text-slate-900 shadow-md">
                       <SelectItem value="all" className="text-xs font-semibold">All Statuses</SelectItem>
-                      <SelectItem value="Pending" className="text-xs font-semibold">Pending</SelectItem>
-                      <SelectItem value="Pickup Scheduled" className="text-xs font-semibold">Pickup Scheduled</SelectItem>
-                      <SelectItem value="In Transit" className="text-xs font-semibold">In Reverse Transit</SelectItem>
-                      <SelectItem value="Delivered" className="text-xs font-semibold">Returned to Hub</SelectItem>
-                      <SelectItem value="Cancelled" className="text-xs font-semibold">Cancelled</SelectItem>
+                      {PICKUP_STATUSES.map((s) => (
+                        <SelectItem key={s} value={s} className="text-xs font-semibold">{RETURN_PICKUP_LABELS[s]}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -433,11 +455,25 @@ export default function ReturnShipmentsPage() {
                   </TableHeader>
                   <TableBody>
                     {shipmentsList.map((shp: any) => {
-                      const colors = getStatusStyles(shp.shipmentStatus)
+                      const status = displayShipmentStatus({
+                        shipment_type: shp.shipmentType,
+                        shipment_status: shp.shipmentStatus,
+                        pickup_status: shp.pickupStatus
+                      })
+                      const colors = getStatusStyles(status)
                       return (
                         <TableRow key={shp.id} className="border-b border-slate-100 hover:bg-slate-50/60 transition-colors h-14">
                           <TableCell className="py-3.5 font-bold text-xs text-slate-900">
                             RET-{shp.id}
+                            {!shp.shiprocketOrderId && (
+                              <Badge
+                                variant="outline"
+                                title="This return was saved only in the CMS. No return order exists at Shiprocket."
+                                className="ml-2 text-[9px] font-bold bg-amber-50 text-amber-700 border-amber-200"
+                              >
+                                Not at Shiprocket
+                              </Badge>
+                            )}
                           </TableCell>
 
                           <TableCell className="py-3.5">
@@ -463,13 +499,13 @@ export default function ReturnShipmentsPage() {
                           <TableCell className="py-3.5">
                             <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${colors.bg}`}>
                               <span className={`h-1.5 w-1.5 rounded-full ${colors.dot}`} />
-                              {shp.shipmentStatus}
+                              {status}
                             </span>
                           </TableCell>
 
                           <TableCell className="py-3.5">
                             <Badge variant="outline" className="text-[9px] font-bold bg-slate-50/30 text-slate-600 border-slate-200">
-                              {shp.pickupStatus}
+                              {pickupLabel(shp.pickupStatus)}
                             </Badge>
                           </TableCell>
 
@@ -538,28 +574,42 @@ export default function ReturnShipmentsPage() {
             </DialogHeader>
 
             <div className="space-y-5 py-2">
+              <p className="text-[11px] font-medium text-slate-500 bg-slate-50 border border-slate-200 rounded-md p-2.5">
+                The whole order is returned. Only delivered orders inside the {RETURN_WINDOW_DAYS}-day return window
+                without another active return are listed. The courier picks up from the customer and brings the parcel
+                to the warehouse. Assign the courier afterwards on the shipment page with &quot;Ship Now&quot;.
+              </p>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Order selection */}
                 <div>
                   <label className="text-[10px] font-bold text-slate-500 capitalize tracking-wider mb-1.5 block">
                     Select Order <span className="text-red-500">*</span>
                   </label>
-                  {availableOrders.length === 0 ? (
-                    <div className="h-10 px-3 flex items-center text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-md">
-                      No orders available for return shipment
+                  {loadingEligible ? (
+                    <div className="h-10 px-3 flex items-center text-xs font-semibold text-indigo-600 bg-indigo-50/50 border border-indigo-200 rounded-md">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-2" /> Loading orders...
+                    </div>
+                  ) : eligibleError ? (
+                    <div className="min-h-10 px-3 py-2 flex items-center text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-md">
+                      {(eligibleError as Error).message}
+                    </div>
+                  ) : eligibleOrders.length === 0 ? (
+                    <div className="min-h-10 px-3 py-2 flex items-center text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded-md">
+                      No orders can be returned right now
                     </div>
                   ) : (
                     <Select
                       value={selectedOrderId}
-                      onValueChange={(val) => setValue("orderId", val)}
+                      onValueChange={handleSelectOrder}
                     >
                       <SelectTrigger className="w-full h-10 text-xs font-semibold text-slate-900 border-slate-200 bg-white shadow-sm">
                         <SelectValue placeholder="Choose an order..." />
                       </SelectTrigger>
                       <SelectContent className="bg-white border-slate-200 shadow-lg max-h-60">
-                        {availableOrders.map((ord: any) => (
+                        {eligibleOrders.map((ord) => (
                           <SelectItem key={ord.id} value={ord.id} className="text-xs font-medium">
-                            #ORD-{ord.id.slice(0, 8).toUpperCase()} - {ord.address?.recipientName || 'Customer'} ({ord.address?.city || 'N/A'})
+                            {ord.displayId} - {ord.customerName} ({ord.city || 'N/A'}) · {ord.paymentMethod} · {timeLeftText(ord)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -578,11 +628,11 @@ export default function ReturnShipmentsPage() {
                     </div>
                   ) : (
                     <Select
-                      value={watch("warehouseId")}
+                      value={selectedWarehouseId}
                       onValueChange={(val) => setValue("warehouseId", val)}
                     >
                       <SelectTrigger className="w-full h-10 text-xs font-semibold text-slate-900 border-slate-200 bg-white shadow-sm">
-                        <SelectValue placeholder="Select receiving warehouse..." />
+                        <SelectValue placeholder="Default warehouse" />
                       </SelectTrigger>
                       <SelectContent className="bg-white border-slate-200 shadow-lg max-h-60">
                         {warehousesList.map((wh: any) => (
@@ -596,127 +646,37 @@ export default function ReturnShipmentsPage() {
                 </div>
               </div>
 
-              {/* Courier Partner Selection with Search */}
-              <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-4">
-                <div className="relative">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[10px] font-bold text-slate-500 capitalize tracking-wider block">
-                      Reverse Courier Partner <span className="text-red-500">*</span>
-                    </label>
-                    {pickupPincode && deliveryPincode && serviceabilityResponse && (
-                      <div className="text-[10px] font-bold text-emerald-600 flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                        Reverse Route: {deliveryPincode} → {pickupPincode} ({serviceabilityCouriers.length} available)
-                      </div>
-                    )}
-                  </div>
-
-                  {!selectedOrderId || !watch("warehouseId") ? (
-                    <div className="h-10 px-3 flex items-center text-xs font-semibold text-slate-500 bg-slate-50 border border-slate-200 rounded-md">
-                      Please select an Order and Destination Warehouse first to check reverse serviceability
-                    </div>
+              {/* Selected order summary + read-only serviceability check */}
+              {selectedOrderObj && (
+                <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 text-[11px] font-semibold text-slate-600">
+                  <p>
+                    Delivered {new Date(selectedOrderObj.deliveredAt).toLocaleString()} · Return possible until{" "}
+                    {new Date(selectedOrderObj.returnDeadline).toLocaleString()} ({timeLeftText(selectedOrderObj)}) ·{" "}
+                    {selectedOrderObj.paymentMethod} · ₹{selectedOrderObj.grandTotal} · Forward shipment #SHP-{selectedOrderObj.forwardShipmentId}
+                  </p>
+                  {!customerPincode || !warehousePincode ? (
+                    <p className="flex items-center gap-1 text-amber-700">
+                      <AlertTriangle className="h-3.5 w-3.5" /> Pincode missing ({!customerPincode ? "customer address" : "warehouse"}), courier check skipped.
+                    </p>
                   ) : loadingServiceability ? (
-                    <div className="h-10 px-3 flex items-center text-xs font-semibold text-indigo-600 bg-indigo-50/50 border border-indigo-200 rounded-md">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-2" /> Checking reverse courier serviceability...
-                    </div>
-                  ) : serviceabilityCouriers.length === 0 ? (
-                    <div className="h-10 px-3 flex items-center text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md">
-                      No reverse courier partners available for this pincode route
-                    </div>
+                    <p className="flex items-center gap-1 text-indigo-600">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking return couriers {customerPincode} → {warehousePincode}...
+                    </p>
+                  ) : serviceabilityError ? (
+                    <p className="flex items-center gap-1 text-amber-700">
+                      <AlertTriangle className="h-3.5 w-3.5" /> Courier check failed: {(serviceabilityError as Error).message}
+                    </p>
+                  ) : serviceableCount > 0 ? (
+                    <p className="flex items-center gap-1 text-emerald-600">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> {serviceableCount} courier(s) can pick up from {customerPincode} (customer) to {warehousePincode} (warehouse).
+                    </p>
                   ) : (
-                    <div className="relative">
-                      <div className="relative">
-                        <Search className="h-4 w-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
-                        <Input
-                          value={courierSearchQuery}
-                          onChange={(e) => {
-                            setCourierSearchQuery(e.target.value)
-                            setIsCourierDropdownOpen(true)
-                          }}
-                          onFocus={() => setIsCourierDropdownOpen(true)}
-                          placeholder="Type to search reverse courier partner..."
-                          className="pl-9 pr-8 text-xs border-slate-200 bg-white text-slate-900 h-10 shadow-sm"
-                        />
-                        {courierSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCourierSearchQuery("")
-                              setValue("courierName", "")
-                              setValue("courierId", "")
-                              setIsCourierDropdownOpen(true)
-                            }}
-                            className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Dropdown Options */}
-                      {isCourierDropdownOpen && (
-                        <div className="absolute left-0 right-0 top-11 z-50 max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-xl py-1 divide-y divide-slate-100">
-                          {filteredCouriers.length === 0 ? (
-                            <p className="px-3 py-3 text-xs font-semibold text-slate-400 text-center">
-                              No reverse courier partners match "{courierSearchQuery}"
-                            </p>
-                          ) : (
-                            filteredCouriers.map((c: any) => {
-                              const info = {
-                                name: c.courier_name || c.name || "Courier Partner",
-                                id: c.courier_company_id || c.id,
-                                rate: c.rate !== undefined ? c.rate : c.freight_charge,
-                                edd: c.estimated_delivery_days,
-                                rating: c.rating,
-                                isSurface: c.is_surface
-                              }
-                              const isSelected = selectedCourierName === info.name
-                              return (
-                                <div
-                                  key={info.id}
-                                  onClick={() => {
-                                    setValue("courierName", info.name)
-                                    setValue("courierId", String(info.id))
-                                    setCourierSearchQuery(info.name)
-                                    setIsCourierDropdownOpen(false)
-                                  }}
-                                  className={`px-3 py-2.5 text-xs font-semibold cursor-pointer flex items-center justify-between hover:bg-indigo-50/60 hover:text-indigo-700 transition-colors ${
-                                    isSelected ? "bg-indigo-50/80 text-indigo-700 font-bold" : "text-slate-700"
-                                  }`}
-                                >
-                                  <div className="flex flex-col gap-0.5">
-                                    <span className="flex items-center gap-2 text-slate-900 font-bold">
-                                      <Truck className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                                      {info.name}
-                                    </span>
-                                    <div className="flex items-center gap-2 text-[10px] text-slate-500 font-medium">
-                                      {info.edd && <span>Est: {info.edd} days</span>}
-                                      {info.rating && <span className="text-amber-600 font-bold">★ {info.rating}</span>}
-                                      {info.isSurface !== undefined && (
-                                        <Badge variant="outline" className="text-[8px] py-0 px-1 font-bold bg-slate-50 text-slate-600 border-slate-200">
-                                          {info.isSurface ? "Surface" : "Air"}
-                                        </Badge>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="text-right shrink-0">
-                                    {info.rate !== undefined && info.rate !== "" && (
-                                      <span className="text-xs font-extrabold text-emerald-700 block">
-                                        ₹{info.rate}
-                                      </span>
-                                    )}
-                                    <span className="text-[9px] font-mono text-slate-400">ID: {info.id}</span>
-                                  </div>
-                                </div>
-                              )
-                            })
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <p className="flex items-center gap-1 text-amber-700">
+                      <AlertTriangle className="h-3.5 w-3.5" /> No return courier found for {customerPincode} → {warehousePincode}.
+                    </p>
                   )}
                 </div>
-              </div>
+              )}
 
               {/* Dimensions */}
               <div>
@@ -725,7 +685,7 @@ export default function ReturnShipmentsPage() {
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50/55 p-3 rounded-lg border border-slate-200">
                   <div>
-                    <label className="text-[9px] font-bold text-slate-400 capitalize mb-1 block">Weight (kg)</label>
+                    <label className="text-[9px] font-bold text-slate-400 capitalize mb-1 block">Weight (kg) <span className="text-red-500">*</span></label>
                     <Input
                       type="number"
                       step="0.01"
@@ -793,16 +753,16 @@ export default function ReturnShipmentsPage() {
                 Cancel
               </Button>
               <Button
-                disabled={!selectedOrderId || !selectedCourierName || createMutation.isPending}
+                disabled={!selectedOrderObj || createMutation.isPending}
                 onClick={handleSubmit(onSubmitCreateReturn)}
                 className="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
               >
                 {createMutation.isPending ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> Initiating...
+                    <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> Creating at Shiprocket...
                   </>
                 ) : (
-                  "Initiate Reverse Pickup"
+                  "Create Return at Shiprocket"
                 )}
               </Button>
             </DialogFooter>

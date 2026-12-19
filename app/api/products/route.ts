@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 import { formatToCdnImageUrl } from '@/lib/utils'
@@ -22,6 +23,9 @@ async function getSupabaseClient() {
 
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { searchParams } = new URL(request.url)
     const gender = searchParams.get('gender')
@@ -108,6 +112,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await getSupabaseClient()
     const rawBody = await request.json()
@@ -296,6 +303,9 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { productId, is_active, grouptype } = await request.json()
     if (!productId) {

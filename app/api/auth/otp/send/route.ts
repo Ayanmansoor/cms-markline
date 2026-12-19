@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
-import { createClient } from '@supabase/supabase-js'
+import { getServiceSupabaseClient } from '@/lib/auth/service-client'
 
 const getTransporter = () => {
   const cleanPass = (process.env.SMTP_PASS || '').replace(/['"]/g, '').replace(/\s+/g, '')
@@ -15,42 +15,47 @@ const getTransporter = () => {
   })
 }
 
+/** Finds the ADMIN user with this email. Starts from the role rows because listUsers() is paginated. */
+async function findAdminByEmail(supabase: ReturnType<typeof getServiceSupabaseClient>, email: string) {
+  const { data: roles, error } = await supabase
+    .from('user_roles')
+    .select('user_id')
+    .eq('role', 'ADMIN')
+  if (error) throw new Error(`Admin lookup failed: ${error.message}`)
+
+  const adminIds = Array.from(new Set((roles || []).map((r: any) => r.user_id).filter(Boolean)))
+  const results = await Promise.all(adminIds.map((id) => supabase.auth.admin.getUserById(id)))
+  const admin = results.map((r) => r.data.user).find((u) => u?.email?.toLowerCase() === email)
+
+  const failed = results.find((r) => r.error && r.error.status !== 404)
+  if (!admin && failed) throw new Error(`Admin lookup failed: ${failed.error?.message}`)
+  return admin
+}
+
 export async function POST(req: Request) {
   try {
-    const { email } = await req.json()
+    const body = await req.json().catch(() => null)
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
     if (!email) {
       return NextResponse.json({ error: "Email is required" }, { status: 400 })
     }
 
-    // Initialize Supabase Admin client
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
-
-    // Check if user exists in auth.users
-    const { data: usersData, error: usersError } = await supabaseAdmin.auth.admin.listUsers()
-    if (usersError) throw new Error(usersError.message)
-
-    const user = usersData.users.find(u => u.email && u.email.toLowerCase() === email.toLowerCase())
-    if (!user) {
+    const supabaseAdmin = getServiceSupabaseClient()
+    const user = await findAdminByEmail(supabaseAdmin, email)
+    if (!user?.email) {
       return NextResponse.json({ error: "Access denied. Admin privileges required." }, { status: 403 })
     }
 
-    // Check if they are ADMIN
-    const { data: roleData, error: roleError } = await supabaseAdmin
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', user.id)
-      
-    const isAdmin = roleData && roleData.some((r: any) => r.role === 'ADMIN')
-      
-    if (roleError || !isAdmin) {
-      return NextResponse.json({ error: "Access denied. Admin privileges required." }, { status: 403 })
+    // Supabase creates the code, expires it and accepts it once. It must only ever leave
+    // this server by email: never return it, log it or put it in a cookie.
+    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'magiclink',
+      email: user.email,
+    })
+    const otp = linkData?.properties?.email_otp
+    if (linkError || !otp) {
+      throw new Error(`Could not create login code: ${linkError?.message || 'no code returned'}`)
     }
-
-    // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString()
 
     // Send email via nodemailer
     const htmlContent = `
@@ -66,32 +71,20 @@ export async function POST(req: Request) {
 
     await getTransporter().sendMail({
       from: `"Markline CMS" <${process.env.SMTP_USER}>`,
-      to: email,
+      to: user.email,
       subject: "Your Admin Login OTP",
       html: htmlContent
     })
 
-    const response = NextResponse.json({ success: true, message: "OTP sent" })
-
-    // Store OTP and email in a secure HTTP-only cookie for verification
-    // In production, you would hash the OTP. For this custom implementation, we use basic base64 encoding to obfuscate it in the cookie.
-    const tokenPayload = Buffer.from(JSON.stringify({ email, otp, expires: Date.now() + 10 * 60 * 1000 })).toString('base64')
-    
-    response.cookies.set('custom_auth_otp', tokenPayload, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 10 // 10 minutes
-    })
-
-    return response
+    // The code itself is never returned, only how many digits it has (for the login form boxes).
+    return NextResponse.json({ success: true, message: "OTP sent", codeLength: otp.length })
   } catch (error: any) {
-    console.error("Error sending OTP email:", error)
+    console.error("Error sending OTP email:", error?.code || "", error?.message || error)
     if (error.code === 'EAUTH' || error.responseCode === 535 || (error.message && error.message.includes('535'))) {
       return NextResponse.json({ 
         error: "Gmail SMTP Auth Error: The App Password (SMTP_PASS in .env) was rejected by Google (535 Bad Credentials). Please update SMTP_PASS in .env with a new Gmail 16-character App Password." 
       }, { status: 500 })
     }
-    return NextResponse.json({ error: error.message || "Failed to send OTP email" }, { status: 500 })
+    return NextResponse.json({ error: "Failed to send OTP email. Please try again." }, { status: 500 })
   }
 }

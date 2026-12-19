@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import {
   sendEmailBroadcastToAll,
@@ -7,6 +8,9 @@ import {
 } from '@/services/email-broadcasting'
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { searchParams } = new URL(request.url)
     const page = searchParams.get('page') ? parseInt(searchParams.get('page')!, 10) : 1
@@ -60,6 +64,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const body = await request.json()
     const {

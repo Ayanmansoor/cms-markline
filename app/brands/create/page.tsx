@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import React from "react"
 import { BrandGeneralTab } from "@/components/brands/general-tab"
 import { toast } from "sonner"
+import { checkImageFile, IMAGE_TOO_LARGE_MESSAGE } from "@/lib/uploadRules"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useForm } from "react-hook-form"
 
@@ -119,6 +120,12 @@ export default function CreateBrandPage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(check.reason)
+      e.target.value = ""
+      return
+    }
 
     setLocalFile(file)
     autoRouteFolder(file.name)
@@ -186,6 +193,8 @@ export default function CreateBrandPage() {
 
       // 1. Upload local logo file to GitHub sequentially if selected
       if (uploadMethod === "file" && localFile) {
+        const fileCheck = checkImageFile(localFile)
+        if (!fileCheck.ok) throw new Error(fileCheck.reason)
         const formData = new FormData()
         formData.append("file", localFile)
         if (selectedFolder) {
@@ -196,8 +205,8 @@ export default function CreateBrandPage() {
           method: "POST",
           body: formData,
         })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || "Logo upload failed")
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || (res.status === 413 ? IMAGE_TOO_LARGE_MESSAGE : "Logo upload failed"))
 
         if (finalImageUrl.startsWith("blob:")) {
           URL.revokeObjectURL(finalImageUrl)

@@ -27,6 +27,7 @@ import { EmptyState } from "@/components/shared/empty-state"
 import { TableLoadingSkeleton } from "@/components/shared/loading-skeleton"
 import { ExternalLink, Search, CheckCircle2, Wallet, XCircle, RotateCcw } from "lucide-react"
 import { creatorService } from "@/services/creator.service"
+import { isCodOrder } from "@/lib/orderRules"
 import { CommissionStatusBadge, formatINR } from "./creator-badges"
 
 const commissionActionFormSchema = z
@@ -309,8 +310,11 @@ export function CommissionsPanel({ creatorId, initialData }: CommissionsPanelPro
             onSubmit={handleSubmit((data) => mutation.mutate(data))}
             className="space-y-3 py-2"
           >
+            {/* COD money already marked received on the order (payment PAID) needs no extra confirmation. */}
             {actionTarget?.action === "approve" &&
-              (actionTarget.commission?.orders?.payment_method || "").toUpperCase() === "COD" && (
+              actionTarget.commission?.orders &&
+              isCodOrder(actionTarget.commission.orders) &&
+              String(actionTarget.commission.orders.payment_status || "").toUpperCase() !== "PAID" && (
                 <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200">
                   <Checkbox
                     id="cod-remit"

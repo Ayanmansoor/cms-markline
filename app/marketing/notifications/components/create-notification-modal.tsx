@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_TOO_LARGE_MESSAGE } from "@/lib/uploadRules"
 import {
   Dialog,
   DialogContent,
@@ -112,6 +113,12 @@ export function CreateNotificationModal({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(check.reason)
+      e.target.value = ""
+      return
+    }
     setBannerLocalFile(file)
     setValue("banner_url", URL.createObjectURL(file))
     autoRouteFolder(file.name)
@@ -198,6 +205,8 @@ export function CreateNotificationModal({
   })
 
   const uploadFile = async (file: File): Promise<string> => {
+    const fileCheck = checkImageFile(file)
+    if (!fileCheck.ok) throw new Error(fileCheck.reason)
     const formData = new FormData()
     formData.append("file", file)
     if (selectedFolder) {
@@ -207,8 +216,8 @@ export function CreateNotificationModal({
       method: "POST",
       body: formData
     })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || "Image upload failed")
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || (res.status === 413 ? IMAGE_TOO_LARGE_MESSAGE : "Image upload failed"))
     return data.url
   }
 
@@ -461,7 +470,7 @@ export function CreateNotificationModal({
                 {/* File Input */}
                 <Input
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_ACCEPT}
                   onChange={handleFileChange}
                   className="h-10 text-xs border-slate-200 bg-white text-slate-900 cursor-pointer file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                 />

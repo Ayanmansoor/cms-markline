@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { PlusIcon, Pencil, Trash2, ExternalLink, ImageIcon, Search } from "lucide-react"
 import { toast } from "sonner"
+import { checkImageFile } from "@/lib/uploadRules"
 import { Switch } from "@/components/ui/switch"
 import { BannerFormModal } from "@/components/catalog/banner-form-modal"
 import { categoryService } from "@/services/category.service"
@@ -200,6 +201,12 @@ export function BannersTab({ externalAddOpen, onExternalAddClose }: { externalAd
   const handleBannerImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(check.reason)
+      e.target.value = ""
+      return
+    }
     setBannerIsUploading(true)
     try {
       const data = await uploadService.uploadFile(file)

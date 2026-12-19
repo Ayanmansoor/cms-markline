@@ -18,6 +18,7 @@ import { AssignmentsPanel } from "../components/assignments-panel"
 import { ReferralLinksPanel } from "../components/referral-links-panel"
 import { AttributedOrdersPanel } from "../components/attributed-orders-panel"
 import { CommissionsPanel } from "../components/commissions-panel"
+import { PayoutDetailsCard } from "../components/payout-details-card"
 
 export function CreatorDetailClient({
   id,
@@ -166,6 +167,8 @@ export function CreatorDetailClient({
                     </div>
                   </CardContent>
                 </Card>
+
+                <PayoutDetailsCard creatorId={id} onEdit={() => setEditOpen(true)} />
               </TabsContent>
 
               <TabsContent value="products">

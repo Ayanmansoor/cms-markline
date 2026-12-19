@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
 import { createClient } from '@supabase/supabase-js'
+import { secretsMatch } from '@/lib/auth/internal-secret'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,8 +17,10 @@ function getIstDayNumber(date: Date): number {
 export async function GET(request: Request) {
   try {
     const cronSecret = process.env.CRON_SECRET
-    const authHeader = request.headers.get('authorization')
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+    if (!cronSecret) {
+      console.error('[Cron] CRON_SECRET is not configured; refusing to run.')
+    }
+    if (!cronSecret || !secretsMatch(request.headers.get('authorization'), `Bearer ${cronSecret}`)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 

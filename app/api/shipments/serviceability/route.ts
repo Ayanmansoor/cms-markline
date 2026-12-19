@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { cookies } from 'next/headers'
-import { getShiprocketToken } from '@/lib/shiprocket'
+import { shiprocketFetch } from '@/lib/shiprocket'
 export async function GET(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { searchParams } = new URL(request.url)
     const pickupPostcode = searchParams.get('pickup_postcode')
@@ -19,41 +23,27 @@ export async function GET(request: Request) {
       )
     }
 
-    let token: string | null = null
-    try {
-      token = await getShiprocketToken()
-    } catch (error) {
-      return NextResponse.json(
-        { error: 'Failed to obtain Shiprocket token.' },
-        { status: 401 }
-      )
-    }
-
-    let queryUrl = `${process.env.SHIPROCKET_API_URL}/courier/serviceability/?pickup_postcode=${encodeURIComponent(pickupPostcode)}&delivery_postcode=${encodeURIComponent(deliveryPostcode)}&weight=${encodeURIComponent(weight)}&cod=${encodeURIComponent(cod)}&is_return=${encodeURIComponent(isReturn)}&declared_value=${encodeURIComponent(declaredValue)}`
+    let queryPath = `/courier/serviceability/?pickup_postcode=${encodeURIComponent(pickupPostcode)}&delivery_postcode=${encodeURIComponent(deliveryPostcode)}&weight=${encodeURIComponent(weight)}&cod=${encodeURIComponent(cod)}&is_return=${encodeURIComponent(isReturn)}&declared_value=${encodeURIComponent(declaredValue)}`
 
     if (orderId) {
-      queryUrl += `&order_id=${encodeURIComponent(orderId)}`
+      queryPath += `&order_id=${encodeURIComponent(orderId)}`
     }
 
-    const serviceabilityRes = await fetch(queryUrl, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      }
-    })
+    const serviceabilityRes = await shiprocketFetch(queryPath)
 
-    const data = await serviceabilityRes.json()
+    const data = await serviceabilityRes.json().catch(() => ({}))
 
     if (!serviceabilityRes.ok || data.status === 400) {
+      console.error(`[Serviceability] Shiprocket answered HTTP ${serviceabilityRes.status}`)
       return NextResponse.json(
         { error: data.message || data.data?.message || 'Failed to fetch serviceability from Shiprocket' },
-        { status: serviceabilityRes.status || 400 }
+        { status: serviceabilityRes.status === 401 ? 502 : serviceabilityRes.status || 400 }
       )
     }
 
     return NextResponse.json({ success: true, data })
   } catch (error: any) {
+    console.error('[Serviceability] Shiprocket call failed:', error?.message || 'unknown error')
     return NextResponse.json(
       { error: error.message || 'Internal Server Error' },
       { status: 500 }

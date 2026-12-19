@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient } from '@/lib/supabase/server'
 
 export async function GET() {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await createClient()
 

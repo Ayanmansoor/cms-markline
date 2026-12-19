@@ -1,6 +1,8 @@
 import { transporter, defaultSenderEmail } from '@/lib/nodemailer'
 import { generateOrderCancelledEmailHtml } from '@/lib/email-templates/order-cancelled-template'
 import { generateRefundProcessedEmailHtml } from '@/lib/email-templates/refund-processed-template'
+import { generateOrderShippedEmailHtml } from '@/lib/email-templates/order-shipped-template'
+import { generateOrderDeliveredEmailHtml } from '@/lib/email-templates/order-delivered-template'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -31,6 +33,17 @@ export interface SendRefundProcessedParams {
   refundId?: string
 }
 
+export interface SendOrderShippedParams {
+  orderId: string
+  courierName?: string | null
+  awbCode?: string | null
+  trackingUrl?: string | null
+}
+
+export interface SendOrderDeliveredParams {
+  orderId: string
+}
+
 /**
  * Resolves customer email and details for an order
  */
@@ -58,7 +71,7 @@ async function resolveCustomerOrderInfo(orderId: string) {
         customerName = userData.user.user_metadata?.full_name || userData.user.user_metadata?.name || customerName
       }
     } catch (err) {
-      console.warn('[Email Notifications] Error fetching auth user:', err)
+      console.warn('[Email Notifications] Error fetching auth user:', err instanceof Error ? err.message : 'unknown error')
     }
   }
 
@@ -86,10 +99,8 @@ export async function sendOrderCancelledEmail(params: SendOrderCancelledParams) 
       return
     }
 
-    const isOnline = info.orderMode === 'ONLINE' || Boolean(
-      (info.order.razorpay_payment_id && info.order.razorpay_payment_id !== 'N/A') ||
-      (info.order.razorpay_order_id && info.order.razorpay_order_id !== 'N/A')
-    )
+    // "Refund initiated" only when a refund is really due (a paid online order); otherwise no money was taken.
+    const refundDue = info.orderMode !== 'CASH' && String(info.order.payment_status || '').toUpperCase() === 'PAID'
 
     const htmlContent = generateOrderCancelledEmailHtml({
       orderId: info.order.id,
@@ -98,10 +109,9 @@ export async function sendOrderCancelledEmail(params: SendOrderCancelledParams) 
       cancelReason: params.cancelReason || info.order.cancel_reason || 'Cancelled by admin / customer request',
       grandTotal: info.grandTotal,
       paymentMethod: info.paymentMethod,
-      isOnlinePayment: isOnline
+      isOnlinePayment: refundDue
     })
 
-    console.log(`[Order Cancelled Email]: Sending background email to ${info.customerEmail} for order ${info.displayId}`)
 
     await transporter.sendMail({
       from: `"Markline Orders" <${defaultSenderEmail}>`,
@@ -110,7 +120,7 @@ export async function sendOrderCancelledEmail(params: SendOrderCancelledParams) 
       html: htmlContent
     })
 
-    console.log(`[Order Cancelled Email]: Email sent successfully to ${info.customerEmail}`)
+    console.log(`[Order Cancelled Email]: Email sent for order ${info.displayId}`)
   } catch (err: any) {
     console.error('[Order Cancelled Email Error]:', err?.message || err)
   }
@@ -136,7 +146,6 @@ export async function sendRefundProcessedEmail(params: SendRefundProcessedParams
       paymentMethod: info.paymentMethod
     })
 
-    console.log(`[Refund Processed Email]: Sending background email to ${info.customerEmail} for order ${info.displayId}`)
 
     await transporter.sendMail({
       from: `"Markline Refunds" <${defaultSenderEmail}>`,
@@ -145,8 +154,73 @@ export async function sendRefundProcessedEmail(params: SendRefundProcessedParams
       html: htmlContent
     })
 
-    console.log(`[Refund Processed Email]: Email sent successfully to ${info.customerEmail}`)
+    console.log(`[Refund Processed Email]: Email sent for order ${info.displayId}`)
   } catch (err: any) {
     console.error('[Refund Processed Email Error]:', err?.message || err)
+  }
+}
+
+/**
+ * Background email helper: tells the customer the order has shipped.
+ * Call it only at the moment the order status really changes to Shipped.
+ */
+export async function sendOrderShippedEmail(params: SendOrderShippedParams) {
+  try {
+    const info = await resolveCustomerOrderInfo(params.orderId)
+    if (!info || !info.customerEmail) {
+      console.warn(`[Order Shipped Email]: No customer email found for order ${params.orderId}. Skipping email.`)
+      return
+    }
+
+    const htmlContent = generateOrderShippedEmailHtml({
+      orderId: info.order.id,
+      displayId: info.displayId,
+      customerName: info.customerName,
+      courierName: params.courierName,
+      awbCode: params.awbCode,
+      trackingUrl: params.trackingUrl
+    })
+
+    await transporter.sendMail({
+      from: `"Markline Orders" <${defaultSenderEmail}>`,
+      to: info.customerEmail,
+      subject: `Your Order Has Shipped - ${info.displayId}`,
+      html: htmlContent
+    })
+
+    console.log(`[Order Shipped Email]: Email sent for order ${info.displayId}`)
+  } catch (err: any) {
+    console.error('[Order Shipped Email Error]:', err?.message || err)
+  }
+}
+
+/**
+ * Background email helper: thanks the customer after delivery.
+ * Call it only at the moment the order status really changes to Delivered.
+ */
+export async function sendOrderDeliveredEmail(params: SendOrderDeliveredParams) {
+  try {
+    const info = await resolveCustomerOrderInfo(params.orderId)
+    if (!info || !info.customerEmail) {
+      console.warn(`[Order Delivered Email]: No customer email found for order ${params.orderId}. Skipping email.`)
+      return
+    }
+
+    const htmlContent = generateOrderDeliveredEmailHtml({
+      orderId: info.order.id,
+      displayId: info.displayId,
+      customerName: info.customerName
+    })
+
+    await transporter.sendMail({
+      from: `"Markline Orders" <${defaultSenderEmail}>`,
+      to: info.customerEmail,
+      subject: `Your Order Has Been Delivered - ${info.displayId}`,
+      html: htmlContent
+    })
+
+    console.log(`[Order Delivered Email]: Email sent for order ${info.displayId}`)
+  } catch (err: any) {
+    console.error('[Order Delivered Email Error]:', err?.message || err)
   }
 }

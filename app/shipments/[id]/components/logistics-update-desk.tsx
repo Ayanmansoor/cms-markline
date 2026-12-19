@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Loader2, Save, ExternalLink } from "lucide-react"
 import { toast } from "sonner"
+import { SHIPMENT_STATUSES, REVERSE_PICKUP_CHAIN, checkForwardStatusChange, checkReversePickupChange } from "@/lib/orderRules"
 
 interface UpdateShipmentFormValues {
   shipmentStatus: string
@@ -116,38 +117,47 @@ export function LogisticsUpdateDesk({ id, shp }: LogisticsUpdateDeskProps) {
                   {...register("shipmentStatus")}
                   className="w-full h-9 px-2 text-xs font-semibold text-slate-900 border border-slate-200 rounded-md bg-white shadow-sm appearance-none outline-none focus:border-blue-500"
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="Ready To Ship">Ready To Ship</option>
-                  <option value="AWB Generated">AWB Generated</option>
-                  <option value="Pickup Scheduled">Pickup Scheduled</option>
-                  <option value="Picked Up">Picked Up</option>
-                  <option value="In Transit">In Transit</option>
-                  <option value="Reached Destination Hub">Reached Destination Hub</option>
-                  <option value="Out For Delivery">Out For Delivery</option>
-                  <option value="Delivered">Delivered</option>
-                  <option value="Returned To Warehouse">Returned To Warehouse</option>
-                  <option value="Cancelled">Cancelled</option>
-                  <option value="RTO">RTO</option>
-                  <option value="Lost">Lost</option>
-                  <option value="Damaged">Damaged</option>
+                  {SHIPMENT_STATUSES.filter((status) => status !== "Cancelled").map((status) => (
+                    <option
+                      key={status}
+                      value={status}
+                      disabled={!checkForwardStatusChange(shp.shipmentStatus, status).ok}
+                    >
+                      {status}
+                    </option>
+                  ))}
+                  {/* Cancel a forward shipment with "Cancel order" (it cancels at Shiprocket too); shown only to keep the current value. */}
+                  {shp.shipmentStatus === 'Cancelled' && <option value="Cancelled">Cancelled</option>}
                 </select>
               </div>
-            ) : (
+            ) : shp.shipmentType === 'Reverse' ? (
               <div>
                 <label className="text-[9px] font-bold text-slate-400 tracking-wider mb-1 block">Pickup Status</label>
                 <select
                   {...register("pickupStatus")}
                   className="w-full h-9 px-2 text-xs font-semibold text-slate-900 border border-slate-200 rounded-md bg-white shadow-sm appearance-none outline-none focus:border-blue-500"
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="Scheduled">Scheduled</option>
-                  <option value="Pickup Requested">Pickup Requested</option>
-                  <option value="Picked Up">Picked Up</option>
-                  <option value="In Transit">In Transit</option>
-                  <option value="Delivered to Warehouse">Delivered to Warehouse</option>
-                  <option value="Cancelled">Cancelled</option>
-                  <option value="Failed">Failed</option>
+                  {[...REVERSE_PICKUP_CHAIN, "Failed"].map((status) => (
+                    <option
+                      key={status}
+                      value={status}
+                      disabled={!checkReversePickupChange(shp.pickupStatus, status).ok}
+                    >
+                      {status}
+                    </option>
+                  ))}
+                  {/* Cancel a return with "Cancel Return Pickup" (it cancels at Shiprocket too); shown only to keep the current value. */}
+                  {shp.pickupStatus === 'Cancelled' && <option value="Cancelled">Cancelled</option>}
                 </select>
+                <p className="text-[10px] font-medium text-slate-500 mt-1">
+                  Shipment status follows the pickup status: <span className="font-bold text-slate-700">{shp.shipmentStatus || "Pending"}</span>
+                </p>
+              </div>
+            ) : (
+              <div>
+                <label className="text-[9px] font-bold text-slate-400 tracking-wider mb-1 block">Shipment Status</label>
+                <p className="text-xs font-semibold text-slate-900">{shp.shipmentStatus || "Pending"}</p>
+                <p className="text-[10px] font-medium text-amber-600 mt-1">Replacements are not supported yet. The status cannot be changed here.</p>
               </div>
             )}
           </div>

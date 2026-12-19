@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 
 export async function GET() {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const token = process.env.GITHUB_TOKEN
     const owner = process.env.GITHUB_OWNER

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
 import { getShiprocketToken } from '@/lib/shiprocket'
@@ -7,6 +8,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { id } = await params
     const supabase = await createClient()

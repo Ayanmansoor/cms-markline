@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
+import { hasInternalSecret } from '@/lib/auth/internal-secret'
 import { getServiceSupabaseClient } from '@/lib/auth/require-admin'
 import { attributeOrderToCreator, REFERRAL_COOKIE_NAME } from '@/lib/creator/attribution'
 
@@ -12,8 +13,7 @@ import { attributeOrderToCreator, REFERRAL_COOKIE_NAME } from '@/lib/creator/att
 export async function POST(request: Request) {
   try {
     const internalSecret = process.env.CREATOR_ATTRIBUTION_SECRET || process.env.AUTH_SECRET
-    const providedSecret = request.headers.get('x-internal-secret')
-    if (internalSecret && providedSecret !== internalSecret) {
+    if (!hasInternalSecret(request, internalSecret)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 

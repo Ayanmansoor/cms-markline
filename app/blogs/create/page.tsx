@@ -14,6 +14,7 @@ import TinyMCEEditor from "@/components/ui/editor"
 import { RelationsPanel } from "@/components/blogs/relations-panel"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_TOO_LARGE_MESSAGE } from "@/lib/uploadRules"
 import { useRouter } from "next/navigation"
 
 export default function CreateBlogPage() {
@@ -103,6 +104,12 @@ export default function CreateBlogPage() {
   const handleBannerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(check.reason)
+      e.target.value = ""
+      return
+    }
     setBannerLocalFile(file)
     setBannerImageUrl(URL.createObjectURL(file))
     autoRouteFolder(file.name)
@@ -111,6 +118,12 @@ export default function CreateBlogPage() {
   const handleCardFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(check.reason)
+      e.target.value = ""
+      return
+    }
     setCardLocalFile(file)
     setCardImageUrl(URL.createObjectURL(file))
     autoRouteFolder(file.name)
@@ -135,13 +148,15 @@ export default function CreateBlogPage() {
 
   // ── Upload a local file to GitHub storage and return CDN URL ──────────────
   const uploadFile = async (file: File): Promise<string | null> => {
+    const fileCheck = checkImageFile(file)
+    if (!fileCheck.ok) throw new Error(fileCheck.reason)
     const formData = new FormData()
     formData.append("file", file)
     formData.append("folder", selectedFolder)
     const res = await fetch("/api/upload", { method: "POST", body: formData })
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
-      throw new Error(err?.error || "Image upload failed")
+      throw new Error(err?.error || (res.status === 413 ? IMAGE_TOO_LARGE_MESSAGE : "Image upload failed"))
     }
     const data = await res.json()
     return data.url as string
@@ -493,7 +508,7 @@ export default function CreateBlogPage() {
                     ) : (
                       <Input
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         onChange={handleBannerFileChange}
                         className="h-10 text-sm font-semibold border-slate-200 text-slate-900 cursor-pointer file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                       />
@@ -559,7 +574,7 @@ export default function CreateBlogPage() {
                     ) : (
                       <Input
                         type="file"
-                        accept="image/*"
+                        accept={IMAGE_ACCEPT}
                         onChange={handleCardFileChange}
                         className="h-10 text-sm font-semibold border-slate-200 text-slate-900 cursor-pointer file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                       />

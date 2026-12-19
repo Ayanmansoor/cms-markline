@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
+import { ADMIN_SETTABLE_FULFILLMENT, fulfillmentRank, isCodOrder } from '@/lib/orderFlow'
 
 async function getSupabaseClient() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -29,6 +31,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { id } = await params
     const { supabase, isAdmin } = await getSupabaseClient()
@@ -193,26 +198,97 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const { id } = await params
     const { supabase } = await getSupabaseClient()
     const body = await request.json()
 
     // Allow updating payment status, fulfillment status, return status, warehouse, admin note, cancel reason
-    const { paymentStatus, fulfillmentStatus, returnStatus, warehouseId, adminNote, cancelReason } = body
+    const { paymentStatus, fulfillmentStatus, returnStatus, warehouseId, adminNote, cancelReason } = body || {}
 
     const updatePayload: any = {}
-    if (paymentStatus) {
-      updatePayload.payment_status = paymentStatus.toUpperCase()
+    const ignored: string[] = []
+
+    const needsOrder = Boolean(paymentStatus || fulfillmentStatus)
+    let order: any = null
+    if (needsOrder) {
+      const { data: found, error: findErr } = await supabase
+        .from('orders')
+        .select('id, payment_status, fulfillment_status, order_mode, payment_method')
+        .eq('id', id)
+        .single()
+      if (findErr || !found) {
+        return NextResponse.json({ error: 'Order not found' }, { status: 404 })
+      }
+      order = found
     }
-    if (fulfillmentStatus) {
-      updatePayload.fulfillment_status = fulfillmentStatus
+    const currentFulfillment: string | null = order ? (order.fulfillment_status ?? null) : null
+
+    if (fulfillmentStatus !== undefined && fulfillmentStatus !== null && fulfillmentStatus !== '') {
+      if (typeof fulfillmentStatus !== 'string') {
+        return NextResponse.json({ error: 'fulfillmentStatus must be a string' }, { status: 400 })
+      }
+      if (fulfillmentStatus === 'Cancelled') {
+        return NextResponse.json({ error: 'Use the cancel action to cancel an order (it handles the shipment and refund).' }, { status: 400 })
+      }
+      if (!(ADMIN_SETTABLE_FULFILLMENT as readonly string[]).includes(fulfillmentStatus)) {
+        return NextResponse.json({
+          error: `Invalid fulfillmentStatus. Allowed: ${ADMIN_SETTABLE_FULFILLMENT.join(', ')}. Shipped and Delivered are set automatically from the shipment.`
+        }, { status: 400 })
+      }
+      if (currentFulfillment === 'Cancelled') {
+        return NextResponse.json({ error: 'This order is cancelled and cannot be approved or changed.' }, { status: 400 })
+      }
+      const currentRank = fulfillmentRank(currentFulfillment)
+      const targetRank = fulfillmentRank(fulfillmentStatus)
+      if (targetRank < currentRank) {
+        return NextResponse.json({ error: `Order is already ${currentFulfillment}; it cannot go back to ${fulfillmentStatus}.` }, { status: 400 })
+      }
+      if (targetRank > currentRank) {
+        // Approval: COD may be approved while payment is still PENDING; online needs PAID already.
+        const payment = String(order.payment_status || 'PENDING').toUpperCase()
+        if (!isCodOrder(order) && payment !== 'PAID') {
+          return NextResponse.json({
+            error: `This online order cannot be approved because its payment status is ${payment}. It can be approved once the customer's payment is confirmed (PAID).`
+          }, { status: 400 })
+        }
+        updatePayload.fulfillment_status = fulfillmentStatus
+      }
     }
-    if (returnStatus) {
+
+    if (paymentStatus !== undefined && paymentStatus !== null && paymentStatus !== '') {
+      if (fulfillmentStatus) {
+        // Approving never changes the payment.
+        ignored.push('paymentStatus')
+      } else if (typeof paymentStatus !== 'string' || paymentStatus.toUpperCase() !== 'PAID') {
+        return NextResponse.json({ error: 'Only paymentStatus PAID (cash collected on a COD order) can be set here.' }, { status: 400 })
+      } else if (!isCodOrder(order)) {
+        return NextResponse.json({ error: 'Online payments are confirmed by the website after Razorpay; they cannot be set here.' }, { status: 400 })
+      } else if (currentFulfillment === 'Cancelled') {
+        return NextResponse.json({ error: 'This order is cancelled.' }, { status: 400 })
+      } else if (fulfillmentRank(currentFulfillment) < fulfillmentRank('Delivered')) {
+        // COD money is marked received only after Shiprocket has delivered and remitted the cash.
+        return NextResponse.json({ error: `COD money can be marked received only after the order is Delivered (it is ${currentFulfillment || 'Pending'}).` }, { status: 400 })
+      } else {
+        updatePayload.payment_status = 'PAID'
+      }
+    }
+
+    if (returnStatus !== undefined && returnStatus !== null && returnStatus !== '') {
+      if (typeof returnStatus !== 'string' || returnStatus.length > 50) {
+        return NextResponse.json({ error: 'Invalid returnStatus' }, { status: 400 })
+      }
       updatePayload.return_status = returnStatus
     }
     if (warehouseId !== undefined) {
-      updatePayload.warehouse_id = warehouseId !== null ? parseInt(warehouseId) : null
+      const wid = warehouseId !== null ? parseInt(warehouseId) : null
+      if (wid !== null && Number.isNaN(wid)) {
+        return NextResponse.json({ error: 'Invalid warehouseId' }, { status: 400 })
+      }
+      updatePayload.warehouse_id = wid
     }
     if (adminNote !== undefined) {
       updatePayload.admin_note = adminNote
@@ -222,20 +298,24 @@ export async function PUT(
     }
     updatePayload.updated_at = new Date().toISOString()
 
-    const { data, error } = await supabase
-      .from('orders')
-      .update(updatePayload)
-      .eq('id', id)
-      .select()
-      .single()
+    // Compare-and-swap on the status we read, so a parallel change is not overwritten.
+    let query = supabase.from('orders').update(updatePayload).eq('id', id)
+    if (updatePayload.fulfillment_status) {
+      query = currentFulfillment === null
+        ? query.is('fulfillment_status', null)
+        : query.eq('fulfillment_status', currentFulfillment)
+    }
+    const { data: rows, error } = await query.select()
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 })
     }
+    if (!rows || rows.length !== 1) {
+      return NextResponse.json({ error: updatePayload.fulfillment_status ? 'The order was changed by someone else. Reload and try again.' : 'Order not found' }, { status: updatePayload.fulfillment_status ? 409 : 404 })
+    }
 
-    return NextResponse.json({ success: true, order: data })
+    return NextResponse.json({ success: true, order: rows[0], ...(ignored.length ? { ignored } : {}) })
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
   }
 }
-

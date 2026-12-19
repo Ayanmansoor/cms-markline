@@ -6,6 +6,7 @@ import {
   evaluateCommissionEligibility,
   type CommissionStatus,
 } from '@/lib/creator/commission'
+import { fetchForwardDeliveredAt } from '@/lib/queries/creators'
 
 export async function PATCH(
   request: Request,
@@ -60,7 +61,11 @@ export async function PATCH(
     }
 
     if (action === 'approve' && commission.orders) {
+      // The 7 days run from the shipment's delivery date, so editing the order (for example
+      // marking COD money received) does not restart them.
+      const deliveredAt = await fetchForwardDeliveredAt(supabase, [commission.orders.id])
       const eligibility = evaluateCommissionEligibility(commission.orders, {
+        deliveredAt: deliveredAt.get(commission.orders.id) || null,
         codRemittanceConfirmed: cod_remittance_confirmed === true,
       })
       if (!eligibility.eligible) {

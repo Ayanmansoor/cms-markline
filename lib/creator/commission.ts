@@ -1,3 +1,5 @@
+import { isCodOrder } from '@/lib/orderRules'
+
 export type CommissionType = 'percentage' | 'fixed'
 export type CommissionStatus =
   | 'pending'
@@ -15,6 +17,7 @@ export interface OrderForCommission {
   tax_amount: number | string | null
   grand_total: number | string | null
   payment_method: string | null
+  order_mode?: string | null
   payment_status: string | null
   fulfillment_status: string | null
   return_status: string | null
@@ -82,7 +85,11 @@ export interface EligibilityResult {
 /**
  * Evaluates whether an attributed order's commission is eligible for approval.
  * - PREPAID: Delivered + 7 days waiting window + no return/refund/cancellation.
- * - COD: Delivered + Shiprocket COD remittance confirmed + no return/refund/cancellation.
+ * - COD: Delivered + Shiprocket COD remittance confirmed + 7 days + no return/refund/cancellation.
+ *   Remittance counts as confirmed when the order's payment_status is PAID ("Mark COD money
+ *   received" on the order page) or when codRemittanceConfirmed is passed.
+ * The 7 days run from options.deliveredAt (the forward shipment's delivered_at). Pass it whenever
+ * the caller can: the fallback, order.updated_at, moves whenever the order row is edited.
  */
 export function evaluateCommissionEligibility(
   order: OrderForCommission,
@@ -96,7 +103,7 @@ export function evaluateCommissionEligibility(
   const fulfillment = (order.fulfillment_status || '').toLowerCase()
   const returnStatus = (order.return_status || '').toLowerCase()
   const refundStatus = (order.refund_status || '').toLowerCase()
-  const paymentMethod = (order.payment_method || '').toUpperCase()
+  const isCod = isCodOrder(order)
 
   if (fulfillment === 'cancelled') {
     return { eligible: false, reason: 'Order is cancelled', eligibleAt: null }
@@ -127,8 +134,11 @@ export function evaluateCommissionEligibility(
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000
   const eligibleDate = new Date(refDate.getTime() + sevenDaysMs)
 
-  if (paymentMethod === 'COD') {
-    if (!options.codRemittanceConfirmed) {
+  if (isCod) {
+    const remitted =
+      options.codRemittanceConfirmed === true ||
+      String(order.payment_status || '').toUpperCase() === 'PAID'
+    if (!remitted) {
       return {
         eligible: false,
         reason: 'COD order requires Shiprocket COD remittance confirmation',

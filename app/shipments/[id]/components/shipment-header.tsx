@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { REVERSE_HANDED_OVER_PICKUP_STATUSES, canCancelReturnPickup } from "@/lib/orderRules"
 
 interface ShipmentHeaderProps {
   shp: any
@@ -28,6 +29,8 @@ export function ShipmentHeader({ shp, onOpenCourierSheet }: ShipmentHeaderProps)
   const [isScheduling, setIsScheduling] = useState(false)
   const [isCancelOpen, setIsCancelOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState("")
+  const [isCancelReturnOpen, setIsCancelReturnOpen] = useState(false)
+  const [cancelReturnReason, setCancelReturnReason] = useState("")
 
   const schedulePickupMutation = useMutation({
     mutationFn: async () => {
@@ -43,11 +46,7 @@ export function ShipmentHeader({ shp, onOpenCourierSheet }: ShipmentHeaderProps)
       return res.json()
     },
     onSuccess: (data) => {
-      if (data.demoMode) {
-        toast.info("Pickup scheduled successfully (Simulator Mode)")
-      } else {
-        toast.success("Pickup scheduled successfully with Shiprocket!")
-      }
+      toast.success("Pickup scheduled successfully with Shiprocket!")
       queryClient.invalidateQueries({ queryKey: ["shipmentDetail", String(shp.id)] })
     },
     onError: (err: any) => {
@@ -79,17 +78,48 @@ export function ShipmentHeader({ shp, onOpenCourierSheet }: ShipmentHeaderProps)
     onError: (err: any) => toast.error(err.message || "Failed to cancel order")
   })
 
+  const cancelReturnMutation = useMutation({
+    mutationFn: async (reason: string) => {
+      const res = await fetch(`/api/shipments/${shp.id}/cancel-return`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to cancel the return pickup")
+      return data
+    },
+    onSuccess: (data) => {
+      toast.success(data.message || "Return pickup cancelled.")
+      setIsCancelReturnOpen(false)
+      setCancelReturnReason("")
+      queryClient.invalidateQueries({ queryKey: ["shipmentDetail", String(shp.id)] })
+      queryClient.invalidateQueries({ queryKey: ["order-shipments", String(shp.orderId)] })
+      queryClient.invalidateQueries({ queryKey: ["shipments"] })
+    },
+    onError: (err: any) => toast.error(err.message || "Failed to cancel the return pickup")
+  })
+
   const handleSchedulePickup = () => {
     schedulePickupMutation.mutate()
   }
 
-  const isCancelled = shp.shipmentStatus === 'Cancelled'
-  const isHandedOver = ['Picked Up', 'In Transit', 'Reached Destination Hub', 'Out For Delivery', 'Delivered'].includes(shp.shipmentStatus)
-  const canCancel = !isCancelled && !isHandedOver
+  // A return (Reverse) moves by its pickup status; every other type by its shipment status.
+  const isReverse = shp.shipmentType === 'Reverse'
+  const pickupStatus: string = shp.pickupStatus || 'Pending'
+  const isCancelled = shp.shipmentStatus === 'Cancelled' || (isReverse && pickupStatus === 'Cancelled')
+  const isHandedOver = isReverse
+    ? (REVERSE_HANDED_OVER_PICKUP_STATUSES as readonly string[]).includes(pickupStatus)
+    : ['Picked Up', 'In Transit', 'Reached Destination Hub', 'Out For Delivery', 'Delivered'].includes(shp.shipmentStatus)
+  // "Cancel Order & Shipment" cancels the whole order, so it is only for the forward shipment.
+  const canCancel = shp.shipmentType === 'Forward' && !isCancelled && !isHandedOver
+  const canCancelReturn = isReverse && canCancelReturnPickup(pickupStatus, shp.shipmentStatus)
 
   const showScheduleButton = !!shp.awbCode &&
     !!shp.shipmentId &&
-    !['Pickup Scheduled', 'Picked Up', 'In Transit', 'Reached Destination Hub', 'Out For Delivery', 'Delivered', 'Cancelled'].includes(shp.shipmentStatus)
+    (isReverse
+      ? !isCancelled && (pickupStatus === 'Pending' || pickupStatus === 'Failed')
+      : !['Pickup Scheduled', 'Picked Up', 'In Transit', 'Reached Destination Hub', 'Out For Delivery', 'Delivered', 'Cancelled'].includes(shp.shipmentStatus))
 
   return (
     <>
@@ -169,6 +199,16 @@ export function ShipmentHeader({ shp, onOpenCourierSheet }: ShipmentHeaderProps)
             </Button>
           )}
 
+          {canCancelReturn && (
+            <Button
+              onClick={() => setIsCancelReturnOpen(true)}
+              variant="outline"
+              className="h-8 text-xs font-bold text-red-600 border-red-200 bg-red-50 hover:bg-red-100 shadow-2xs gap-1.5 cursor-pointer"
+            >
+              <XCircle className="h-3.5 w-3.5" /> Cancel Return Pickup
+            </Button>
+          )}
+
           {shp.shippingLabelUrl && (
             <Button asChild variant="outline" className="h-8 text-xs font-bold border-slate-200 text-slate-700 bg-white hover:bg-slate-50">
               <a href={shp.shippingLabelUrl} target="_blank" rel="noreferrer">
@@ -227,6 +267,47 @@ export function ShipmentHeader({ shp, onOpenCourierSheet }: ShipmentHeaderProps)
               className="text-xs font-bold bg-red-600 hover:bg-red-700 text-white gap-1.5 rounded-xl cursor-pointer"
             >
               {cancelOrderMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
+              Confirm Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel Return Pickup Dialog (Reverse shipments only) */}
+      <Dialog open={isCancelReturnOpen} onOpenChange={setIsCancelReturnOpen}>
+        <DialogContent className="sm:max-w-[440px] bg-white border border-slate-200 text-slate-900 shadow-xl rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-red-600 flex items-center gap-2">
+              <XCircle className="h-5 w-5" /> Cancel Return Pickup?
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 font-medium mt-1.5 leading-relaxed">
+              The courier has not picked up this return yet. Cancelling will cancel the return pickup in Shiprocket (AWB and return order) and mark this return as Cancelled. The order itself is not changed.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-3">
+            <label className="text-xs font-bold text-slate-700 block mb-1.5">Reason (Optional)</label>
+            <textarea
+              value={cancelReturnReason}
+              onChange={e => setCancelReturnReason(e.target.value)}
+              maxLength={500}
+              placeholder="e.g. Customer no longer wants to return the item..."
+              className="w-full h-20 p-3 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-red-300 focus:border-red-400 resize-none"
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setIsCancelReturnOpen(false)}
+              className="text-xs font-bold border-slate-200 text-slate-700 rounded-xl cursor-pointer"
+            >
+              Keep Return
+            </Button>
+            <Button
+              onClick={() => cancelReturnMutation.mutate(cancelReturnReason)}
+              disabled={cancelReturnMutation.isPending}
+              className="text-xs font-bold bg-red-600 hover:bg-red-700 text-white gap-1.5 rounded-xl cursor-pointer"
+            >
+              {cancelReturnMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               Confirm Cancel
             </Button>
           </DialogFooter>

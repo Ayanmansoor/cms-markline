@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient } from '@/lib/supabase/server'
 import { getUserMap } from '../../helper'
 import { sendCartReminderEmail } from '@/lib/email-service'
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const body = await request.json()
     const { cartId, bulk } = body

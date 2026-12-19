@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { cookies } from 'next/headers'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
-import { getShiprocketToken } from '@/lib/shiprocket'
+import { shiprocketFetch } from '@/lib/shiprocket'
 
 async function getSupabaseClient() {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -24,28 +25,25 @@ async function getSupabaseClient() {
 
 
 export async function GET() {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
-    const token = await getShiprocketToken()
-
     // Call shiprocket courier list API
-    const courierRes = await fetch(`${process.env.SHIPROCKET_API_URL}/courier/courierListWithCounts`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      }
-    })
+    const courierRes = await shiprocketFetch('/courier/courierListWithCounts')
 
-    const courierData = await courierRes.json()
+    const courierData = await courierRes.json().catch(() => ({}))
 
     if (!courierRes.ok) {
-      return NextResponse.json({ error: courierData.message || 'Failed to fetch couriers from Shiprocket' }, { status: courierRes.status })
+      console.error(`[Couriers] Shiprocket answered HTTP ${courierRes.status}`)
+      return NextResponse.json({ error: courierData.message || 'Failed to fetch couriers from Shiprocket' }, { status: 502 })
     }
 
     // Set cookie on response
     const response = NextResponse.json({ success: true, couriers: courierData })
     return response
   } catch (err: any) {
+    console.error('[Couriers] Shiprocket call failed:', err?.message || 'unknown error')
     return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 })
   }
 }

@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch"
 import { ChevronDownIcon, UploadCloud, TrashIcon } from "lucide-react"
 import dynamic from "next/dynamic"
 import React from "react"
+import { IMAGE_ACCEPT } from "@/lib/uploadRules"
 
 // Dynamically import the editor with SSR disabled
 const Editor = dynamic(() => import("@/components/ui/editor"), { ssr: false })
@@ -163,7 +164,7 @@ export function BrandGeneralTab({
             <div className="flex items-center gap-2 mb-2">
               <Input
                 type="file"
-                accept="image/*"
+                accept={IMAGE_ACCEPT}
                 onChange={handleFileChange}
                 className="h-10 text-sm font-semibold border-slate-200 text-slate-900 focus-visible:ring-1 cursor-pointer file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
               />

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Truck, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { shipmentService } from "@/services/shipment.service"
+import { isCodOrder } from "@/lib/orderRules"
 
 // ─── Radial Rating Badge Component ─────────────────────────────────────────
 const RatingRadial = ({ rating }: { rating: number | string }) => {
@@ -98,7 +99,8 @@ export function CourierSelectionSheet({
   const pickupPincode = isReverse ? rawCustomerPincode : rawWarehousePincode
   const deliveryPincode = isReverse ? rawWarehousePincode : rawCustomerPincode
 
-  const cod = shp?.order?.paymentMethod === 'COD' ? '1' : '0'
+  // A return pickup never collects cash, even when the original order was COD.
+  const cod = !isReverse && isCodOrder({ order_mode: shp?.order?.orderMode, payment_method: shp?.order?.paymentMethod }) ? '1' : '0'
   const isReturn = isReverse ? '1' : '0'
   const weight = shp?.weight || '0.5'
   const declaredValue = String(shp?.order?.grandTotal || shp?.shiprocketOrderDetails?.total || '100')
@@ -118,10 +120,7 @@ export function CourierSelectionSheet({
         declared_value: declaredValue,
         order_id: srOrderId || undefined
       }
-      console.log("[DEBUG CourierSelectionSheet] Fetching serviceability with params:", paramsObj)
-      const res = await shipmentService.getServiceability(paramsObj)
-      console.log("[DEBUG CourierSelectionSheet] Serviceability raw response from API:", res)
-      return res
+      return shipmentService.getServiceability(paramsObj)
     },
     enabled: isOpen && !!pickupPincode && !!deliveryPincode
   })

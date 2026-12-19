@@ -15,6 +15,7 @@ import React, { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { checkImageFile, IMAGE_ACCEPT, IMAGE_HINT, IMAGE_TOO_LARGE_MESSAGE } from "@/lib/uploadRules"
 import { useForm } from "react-hook-form"
 
 interface BannerFormValues {
@@ -156,6 +157,12 @@ export default function EditBannerPage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    const check = checkImageFile(file)
+    if (!check.ok) {
+      toast.error(check.reason)
+      e.target.value = ""
+      return
+    }
     setLocalFile(file)
     setValue("imageUrl", URL.createObjectURL(file))
     autoRouteFolder(file.name)
@@ -200,6 +207,8 @@ export default function EditBannerPage() {
   })
 
   const uploadFile = async (file: File): Promise<string> => {
+    const check = checkImageFile(file)
+    if (!check.ok) throw new Error(check.reason)
     const formData = new FormData()
     formData.append("file", file)
     if (selectedFolder) {
@@ -209,8 +218,8 @@ export default function EditBannerPage() {
       method: "POST",
       body: formData,
     })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || "Image upload failed")
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || (res.status === 413 ? IMAGE_TOO_LARGE_MESSAGE : "Image upload failed"))
     return data.url
   }
 
@@ -460,10 +469,11 @@ export default function EditBannerPage() {
                           {/* File selector */}
                           <Input
                             type="file"
-                            accept="image/*"
+                            accept={IMAGE_ACCEPT}
                             onChange={handleFileChange}
                             className="h-10 text-sm font-semibold border-slate-200 text-slate-900 cursor-pointer file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                           />
+                          <p className="text-xs text-slate-500">{IMAGE_HINT}</p>
                         </div>
                       )}
 

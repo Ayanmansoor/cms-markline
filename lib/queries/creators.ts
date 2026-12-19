@@ -2,6 +2,34 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { evaluateCommissionEligibility } from '@/lib/creator/commission'
 import { formatCouponDiscountLabel, getCouponLifecycleStatus } from '@/lib/creator/coupon'
 
+/**
+ * delivered_at of each order's forward shipment (the newest one that has it), keyed by order id.
+ * Commission windows start here, not at orders.updated_at, which moves on every edit.
+ */
+export async function fetchForwardDeliveredAt(
+  supabase: SupabaseClient,
+  orderIds: string[]
+): Promise<Map<string, string>> {
+  const deliveredAt = new Map<string, string>()
+  const ids = Array.from(new Set(orderIds.filter(Boolean)))
+  if (ids.length === 0) return deliveredAt
+  const { data, error } = await supabase
+    .from('shipments')
+    .select('order_id, delivered_at')
+    .in('order_id', ids)
+    .eq('shipment_type', 'Forward')
+    .not('delivered_at', 'is', null)
+    .order('delivered_at', { ascending: false })
+  if (error) {
+    console.error('[Creators] Could not read shipment delivery dates:', error.message)
+    return deliveredAt
+  }
+  for (const row of data || []) {
+    if (row.delivered_at && !deliveredAt.has(row.order_id)) deliveredAt.set(row.order_id, row.delivered_at)
+  }
+  return deliveredAt
+}
+
 function getDateBounds(range: string | null, fromParam: string | null, toParam: string | null) {
   const now = new Date()
   let fromDate: Date | null = null
@@ -627,6 +655,7 @@ export async function fetchCreatorCommissions(
         created_at,
         updated_at,
         payment_method,
+        order_mode,
         payment_status,
         fulfillment_status,
         return_status,
@@ -673,10 +702,15 @@ export async function fetchCreatorCommissions(
 
   const totalCount = rows.length
   const start = (page - 1) * limit
-  const paginated = rows.slice(start, start + limit).map((r) => ({
+  const pageRows = rows.slice(start, start + limit)
+  const deliveredAt = await fetchForwardDeliveredAt(
+    supabase,
+    pageRows.map((r) => r.orders?.id).filter(Boolean)
+  )
+  const paginated = pageRows.map((r) => ({
     ...r,
     eligibility: r.orders
-      ? evaluateCommissionEligibility(r.orders)
+      ? evaluateCommissionEligibility(r.orders, { deliveredAt: deliveredAt.get(r.orders.id) || null })
       : { eligible: false, reason: 'Order missing', eligibleAt: null },
   }))
 

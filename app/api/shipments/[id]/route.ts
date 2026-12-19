@@ -1,14 +1,30 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { cookies } from 'next/headers'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 import { parseImageUrl } from '@/lib/utils'
-import { getShiprocketToken } from '@/lib/shiprocket'
+import { shiprocketFetch } from '@/lib/shiprocket'
+import { syncOrderStatusFromShipment } from '@/lib/orderFlow'
+import {
+  SHIPMENT_STATUSES,
+  PICKUP_STATUSES,
+  checkForwardStatusChange,
+  checkReversePickupChange,
+  forwardShipmentRank,
+  isPickupStatus,
+  reverseShipmentStatusFor,
+} from '@/lib/orderRules'
+
+const ALLOWED_SHIPMENT_STATUSES: readonly string[] = SHIPMENT_STATUSES
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await createServerClient()
     const { id } = await params
@@ -46,7 +62,7 @@ export async function GET(
           customerName = authUser.user.user_metadata?.full_name || authUser.user.user_metadata?.name || 'Customer'
         }
       } catch (err) {
-        console.error('Error fetching user auth in shipment details API:', err)
+        console.error(`[Shipment ${s.id}] Could not read the customer account:`, err instanceof Error ? err.message : 'unknown error')
       }
     }
 
@@ -96,29 +112,15 @@ export async function GET(
     let shiprocketOrderDetails: any = null
     if (s.shiprocket_order_id) {
       try {
-        let token: string | null = null
-        try {
-          token = await getShiprocketToken()
-        } catch (e) {
-          console.warn('Failed to obtain Shiprocket token')
-        }
-        if (token) {
-          const srRes = await fetch(`${process.env.SHIPROCKET_API_URL}/orders/show/${s.shiprocket_order_id}`, {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            }
-          })
-          if (srRes.ok) {
-            const srData = await srRes.json()
-            shiprocketOrderDetails = srData.data || null
-          } else {
-            console.error('Shiprocket API returned status:', srRes.status)
-          }
+        const srRes = await shiprocketFetch(`/orders/show/${encodeURIComponent(s.shiprocket_order_id)}`)
+        if (srRes.ok) {
+          const srData = await srRes.json()
+          shiprocketOrderDetails = srData.data || null
+        } else {
+          console.error(`[Shipment ${s.id}] Shiprocket order details answered HTTP ${srRes.status}`)
         }
       } catch (err: any) {
-        console.error('Error fetching Shiprocket order details:', err.message)
+        console.error(`[Shipment ${s.id}] Could not fetch Shiprocket order details:`, err?.message || 'unknown error')
       }
     }
 
@@ -212,6 +214,7 @@ export async function GET(
       order: {
         paymentStatus: s.order?.payment_status,
         paymentMethod: s.order?.payment_method,
+        orderMode: s.order?.order_mode || null,
         subtotal: s.order?.subtotal,
         discountAmount: s.order?.discount_amount,
         shippingCharge: s.order?.shipping_charge,
@@ -242,10 +245,20 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
-    const supabase = await createServerClient()
+    const supabase = auth.supabase
     const { id } = await params
     const body = await request.json()
+
+    if (body.shipmentStatus !== undefined && !ALLOWED_SHIPMENT_STATUSES.includes(body.shipmentStatus)) {
+      return NextResponse.json({ error: `Invalid shipmentStatus. Allowed: ${ALLOWED_SHIPMENT_STATUSES.join(', ')}` }, { status: 400 })
+    }
+    if (body.pickupStatus !== undefined && !isPickupStatus(body.pickupStatus)) {
+      return NextResponse.json({ error: `Invalid pickupStatus. Allowed: ${PICKUP_STATUSES.join(', ')}` }, { status: 400 })
+    }
 
     // Fetch existing shipment first to verify and compare status
     const { data: existing, error: getErr } = await supabase
@@ -256,6 +269,41 @@ export async function PUT(
 
     if (getErr) {
       return NextResponse.json({ error: 'Shipment not found' }, { status: 404 })
+    }
+
+    // A forward shipment is cancelled together with its order (Shiprocket, stock, refund, email).
+    if (body.shipmentStatus === 'Cancelled' && existing.shipment_type === 'Forward' && existing.shipment_status !== 'Cancelled') {
+      return NextResponse.json({ error: 'Use Cancel order on the order page' }, { status: 400 })
+    }
+
+    // A forward shipment may not go back to an earlier step, and Delivered is final.
+    if (body.shipmentStatus !== undefined && existing.shipment_type === 'Forward') {
+      const change = checkForwardStatusChange(existing.shipment_status, body.shipmentStatus)
+      if (!change.ok) {
+        return NextResponse.json({ error: change.reason }, { status: 400 })
+      }
+    }
+
+    const shipmentStatusChanges = body.shipmentStatus !== undefined && body.shipmentStatus !== existing.shipment_status
+    const pickupStatusChanges = body.pickupStatus !== undefined && body.pickupStatus !== existing.pickup_status
+
+    // No route creates replacements yet, so their status is not changed by hand.
+    if (existing.shipment_type === 'Replacement' && (shipmentStatusChanges || pickupStatusChanges)) {
+      return NextResponse.json({ error: 'Replacements are not supported yet. Their status cannot be changed here.' }, { status: 400 })
+    }
+
+    // A return moves only through pickup_status; the server keeps shipment_status in step with it.
+    const isReversePickupChange = existing.shipment_type === 'Reverse' && pickupStatusChanges
+    if (existing.shipment_type === 'Reverse') {
+      if (shipmentStatusChanges) {
+        return NextResponse.json({ error: 'For a return, change the Pickup Status. The shipment status follows it.' }, { status: 400 })
+      }
+      if (isReversePickupChange) {
+        const change = checkReversePickupChange(existing.pickup_status, body.pickupStatus)
+        if (!change.ok) {
+          return NextResponse.json({ error: change.reason }, { status: 400 })
+        }
+      }
     }
 
     const updates: any = {
@@ -301,6 +349,34 @@ export async function PUT(
       }
     }
 
+    // Forward shipments: keep pickup_status in step with a manual shipment_status change
+    // (allowed pickup_status values: Pending, Scheduled, Pickup Requested, Picked Up, In Transit,
+    // Delivered to Warehouse, Cancelled, Failed).
+    if (updates.shipment_status && existing.shipment_type === 'Forward' && body.pickupStatus === undefined) {
+      if (updates.shipment_status === 'Pickup Scheduled') {
+        updates.pickup_status = 'Scheduled'
+      } else if (forwardShipmentRank(updates.shipment_status) >= forwardShipmentRank('Picked Up') && existing.pickup_status !== 'Picked Up') {
+        updates.pickup_status = 'Picked Up'
+        if (!existing.picked_up_at && !updates.picked_up_at) updates.picked_up_at = new Date().toISOString()
+      }
+    }
+
+    // Return (Reverse) shipments: set the dates of the new pickup step and keep shipment_status in step.
+    if (isReversePickupChange) {
+      const now = new Date().toISOString()
+      const mapped = reverseShipmentStatusFor(body.pickupStatus)
+      if (mapped && mapped !== existing.shipment_status) updates.shipment_status = mapped
+      if (body.pickupStatus === 'Scheduled') {
+        updates.pickup_scheduled_at = now
+      } else if (body.pickupStatus === 'Picked Up' && !existing.picked_up_at) {
+        updates.picked_up_at = now
+      } else if (body.pickupStatus === 'In Transit' && !existing.in_transit_at) {
+        updates.in_transit_at = now
+      } else if (body.pickupStatus === 'Delivered to Warehouse' && !existing.delivered_at) {
+        updates.delivered_at = now
+      }
+    }
+
     // Manage pickup_status changes
     if (body.pickupStatus !== undefined) {
       updates.pickup_status = body.pickupStatus
@@ -309,18 +385,35 @@ export async function PUT(
       }
     }
 
-    const { data: updated, error: updateErr } = await supabase
+    let updateQuery = supabase
       .from('shipments')
       .update(updates)
       .eq('id', parseInt(id))
+    // A return's pickup step is changed only if nobody changed it since we read it.
+    if (isReversePickupChange) {
+      updateQuery = existing.pickup_status === null || existing.pickup_status === undefined
+        ? updateQuery.is('pickup_status', null)
+        : updateQuery.eq('pickup_status', existing.pickup_status)
+    }
+    const { data: updated, error: updateErr } = await updateQuery
       .select()
       .single()
 
     if (updateErr) {
+      if (isReversePickupChange && updateErr.code === 'PGRST116') {
+        return NextResponse.json({ error: 'This return was changed by someone else. Reload the page and try again.' }, { status: 409 })
+      }
       return NextResponse.json({ error: updateErr.message }, { status: 400 })
     }
 
-    return NextResponse.json({ success: true, shipment: updated })
+    // Move the order (Shipped / Delivered) and email the customer, once, when the status really changed.
+    let orderStatus: string | undefined
+    if (body.shipmentStatus !== undefined) {
+      const synced = await syncOrderStatusFromShipment(supabase, updated)
+      if (synced.changed) orderStatus = synced.to
+    }
+
+    return NextResponse.json({ success: true, shipment: updated, ...(orderStatus ? { orderStatus } : {}) })
   } catch (error: any) {
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 500 })
   }

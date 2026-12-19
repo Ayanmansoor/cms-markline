@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { requireAdmin } from '@/lib/auth/require-admin'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient } from '@supabase/supabase-js'
 
@@ -23,6 +24,9 @@ const ALLOWED_SHIPPING_MODES = ['FIXED', 'DISTANCE'] as const
 
 // GET all configuration rows
 export async function GET() {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await getSupabaseClient()
     const { data: settings, error } = await supabase
@@ -42,6 +46,9 @@ export async function GET() {
 
 // POST create new configuration row
 export async function POST(request: Request) {
+  const auth = await requireAdmin()
+  if (!auth.authorized) return auth.response
+
   try {
     const supabase = await getSupabaseClient()
     const body = await request.json()
